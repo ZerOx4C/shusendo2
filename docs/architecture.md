@@ -21,11 +21,11 @@
 | `POST /api/transactions` | 取引を追加し、採番済みの取引を `201` で返す。本文が空なら空の行を追加する |
 | `PUT /api/transactions/{id}` | 取引の全項目を本文の内容で置き換え、更新後の取引を返す。無いIDは `404` |
 
-取引のJSONは `{"id":1,"date":"2026-12-20","payee":"","purpose":"","unitPrice":0,"quantity":0,"note":""}` の形。`date` は `YYYY-MM-DD`(未入力は空文字)。総額は返さず、画面側で単価×件数で求める。
+取引のJSONは `{"id":1,"date":"2026-12-20","payee":"","purpose":"","unitPrice":0,"taxRate":0,"quantity":0,"note":""}` の形。`date` は `YYYY-MM-DD`(未入力は空文字)。`taxRate` は消費税率(%、整数)で、記録と表示のみに使う。総額は返さず、画面側で単価×件数で求める(税率は使わない)。
 
 ## 3. テーブル
 
-起動時に `CREATE TABLE IF NOT EXISTS` で作る。
+起動時に `CREATE TABLE IF NOT EXISTS` で作る。後から足した列(`tax_rate`)が古いDBファイルに無ければ、起動時に `ALTER TABLE ... ADD COLUMN` で足す(既存の行は既定値の0になる)。
 
 ### transactions(取引)
 
@@ -36,6 +36,7 @@
 | `payee` | TEXT NOT NULL DEFAULT '' | 取引先 |
 | `purpose` | TEXT NOT NULL DEFAULT '' | 用途 |
 | `unit_price` | INTEGER NOT NULL DEFAULT 0 | 単価(円) |
+| `tax_rate` | INTEGER NOT NULL DEFAULT 0 | 消費税率(%) |
 | `quantity` | INTEGER NOT NULL DEFAULT 0 | 件数 |
 | `note` | TEXT NOT NULL DEFAULT '' | 備考 |
 
@@ -45,8 +46,8 @@
 
 取引リストの1画面のみ。
 
-- 表の列は 日付、取引先、用途、単価、件数、総額、備考。総額以外は入力欄で、変更時(`change`)に `PUT /api/transactions/{id}` で行全体を保存する。
-- 総額は単価×件数を画面側で計算して表示する(入力不可)。
+- 表の列は 日付、取引先、用途、単価、消費税、件数、総額、備考。消費税は税率(%)を入力する数値欄で、新しい行は0。総額以外は入力欄で、変更時(`change`)に `PUT /api/transactions/{id}` で行全体を保存する。
+- 総額は単価×件数を画面側で計算して表示する(入力不可、消費税は使わない)。
 - 日付欄はテキスト入力で、確定時に `YYYYMMDD`・`YYYY-MM-DD`・`YYYY/MM/DD`(区切り混在・月日1桁可)と、年省略の `MMDD`・`MM-DD`・`MM/DD`(今年)を `YYYY-MM-DD` に直して保存する。解釈できない・実在しない日付は前の値に戻し、空欄は未入力として保存する。左端のカレンダーアイコンのボタンで日付ピッカーも開ける。
 - 表の末尾には常に空のブランク行を置く。クリック(タップ)すると `POST /api/transactions` で空の取引を作り、ブランク行の直前に行を足す(ブランク行は末尾に残る)。行の背景色は交互に変え、罫線は使わない。
 - 画面上部から行ヘッダーまでは固定し、表の領域(`#scroller`)だけをスクロールさせる(ヘッダーは `position: sticky`)。

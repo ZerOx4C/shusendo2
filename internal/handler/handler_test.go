@@ -59,10 +59,13 @@ func TestTransactionsAPI(t *testing.T) {
 	if added.ID == 0 {
 		t.Fatal("IDが採番されていない")
 	}
+	if added.TaxRate != 0 {
+		t.Fatalf("追加した行の消費税が0でない: %d", added.TaxRate)
+	}
 
 	// 全項目を更新
 	path := "/api/transactions/" + jsonID(added.ID)
-	body := `{"date":"2026-12-20","payee":"店","purpose":"食費","unitPrice":150,"quantity":2,"note":"メモ"}`
+	body := `{"date":"2026-12-20","payee":"店","purpose":"食費","unitPrice":150,"taxRate":10,"quantity":2,"note":"メモ"}`
 	rec = do(h, "PUT", path, body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("更新できない: %d %s", rec.Code, rec.Body.String())
@@ -73,7 +76,7 @@ func TestTransactionsAPI(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	want := store.Transaction{ID: added.ID, Date: "2026-12-20", Payee: "店", Purpose: "食費", UnitPrice: 150, Quantity: 2, Note: "メモ"}
+	want := store.Transaction{ID: added.ID, Date: "2026-12-20", Payee: "店", Purpose: "食費", UnitPrice: 150, TaxRate: 10, Quantity: 2, Note: "メモ"}
 	if len(list) != 1 || list[0] != want {
 		t.Fatalf("一覧が違う: %+v", list)
 	}

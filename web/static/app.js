@@ -12,6 +12,7 @@ const fields = [
   { key: 'payee', type: 'text' },
   { key: 'purpose', type: 'text' },
   { key: 'unitPrice', type: 'number' },
+  { key: 'taxRate', type: 'number' }, // 消費税率(%)。総額の計算には使わない
   { key: 'quantity', type: 'number' },
   { key: 'note', type: 'text' },
 ];
@@ -42,6 +43,7 @@ function formatTotal(t) {
 }
 
 function addRow(t) {
+  if (t.taxRate === undefined) t.taxRate = 0;
   const tr = document.createElement('tr');
   const totalTd = document.createElement('td');
   totalTd.className = 'total';

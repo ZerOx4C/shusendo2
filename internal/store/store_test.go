@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -49,7 +50,7 @@ func TestTransactions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := Transaction{ID: b.ID, Date: "2026-12-02", Payee: "店", Purpose: "食費", UnitPrice: 120, Quantity: 3, Note: "メモ"}
+	want := Transaction{ID: b.ID, Date: "2026-12-02", Payee: "店", Purpose: "食費", UnitPrice: 120, TaxRate: 10, Quantity: 3, Note: "メモ"}
 	if err := UpdateTransaction(db, want); err != nil {
 		t.Fatal(err)
 	}
@@ -77,5 +78,59 @@ func TestTransactions(t *testing.T) {
 	}
 	if list[1] != want {
 		t.Fatalf("更新内容が違う: %+v", list[1])
+	}
+	if list[0].TaxRate != 0 || list[2].TaxRate != 0 {
+		t.Fatalf("追加した行の消費税が0でない: %+v", list)
+	}
+}
+
+// tax_rate 列が無い古いDBを開くと列が足され、既存の行は残って消費税は0になる。
+func TestOpenAddsTaxRateColumn(t *testing.T) {
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", filepath.Join(dir, DBFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE transactions (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		date       TEXT    NOT NULL DEFAULT '',
+		payee      TEXT    NOT NULL DEFAULT '',
+		purpose    TEXT    NOT NULL DEFAULT '',
+		unit_price INTEGER NOT NULL DEFAULT 0,
+		quantity   INTEGER NOT NULL DEFAULT 0,
+		note       TEXT    NOT NULL DEFAULT ''
+	);
+	INSERT INTO transactions (date, payee, purpose, unit_price, quantity, note)
+		VALUES ('2026-12-01', '店', '食費', 100, 2, 'メモ')`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	list, err := ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Transaction{ID: 1, Date: "2026-12-01", Payee: "店", Purpose: "食費", UnitPrice: 100, TaxRate: 0, Quantity: 2, Note: "メモ"}
+	if len(list) != 1 || list[0] != want {
+		t.Fatalf("既存の行が違う: %+v", list)
+	}
+
+	// 足した列に保存できる
+	want.TaxRate = 8
+	if err := UpdateTransaction(db, want); err != nil {
+		t.Fatal(err)
+	}
+	list, err = ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0] != want {
+		t.Fatalf("更新内容が違う: %+v", list)
 	}
 }
