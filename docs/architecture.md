@@ -20,8 +20,6 @@
 | `GET /api/transactions` | 取引の一覧を表示順(日付の昇順→IDの昇順、日付が空の行は末尾)の配列で返す |
 | `POST /api/transactions` | 取引を追加し、採番済みの取引を `201` で返す。本文が空なら空の行を追加する |
 | `PUT /api/transactions/{id}` | 取引の全項目を本文の内容で置き換え、更新後の取引を返す。無いIDは `404` |
-| `GET /api/categories` | 分類の一覧を表示順の配列で返す |
-| `PUT /api/categories` | 本文の分類の配列で一覧全体を置き換え、置き換え後の一覧を返す(下記) |
 | `DELETE /api/transactions/{id}` | 取引を削除し、本文なしの `204` を返す。IDが不正なら `400`、無いIDは `404` |
 | `GET /api/categories` | 分類の一覧を表示順の配列で返す |
 | `PUT /api/categories` | 本文の分類の配列で一覧全体を置き換え、置き換え後の一覧を返す(下記) |
