@@ -419,23 +419,30 @@ async function loadTransactions() {
   addRow(newBlank());
 }
 
-// 分類列の幅を、最長の分類名と見出し(分類+設定ボタン)に合わせる
+// 分類列の幅を、最長の分類名と見出し(分類+設定ボタン)に合わせる。
+// 見出しは CSS で折り返さないようにしてあり、実際に描画された中身の幅を測る。
+// 列幅(table-layout: fixed)はセルの padding と罫線を含むので、それも足す。
 function updateCatColWidth() {
   const col = document.querySelector('col.col-cat');
   const th = document.querySelector('th:has(#cat-settings)');
   if (!col || !th) return;
+  const range = document.createRange();
+  range.selectNodeContents(th);
+  const thStyle = getComputedStyle(th);
+  const headW = range.getBoundingClientRect().width
+    + parseFloat(thStyle.paddingLeft) + parseFloat(thStyle.paddingRight)
+    + parseFloat(thStyle.borderLeftWidth) + parseFloat(thStyle.borderRightWidth);
   const ctx = document.createElement('canvas').getContext('2d');
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const btn = document.getElementById('cat-settings');
-  ctx.font = getComputedStyle(th).font;
-  const spaceW = ctx.measureText(' ').width;
-  const headW = ctx.measureText('分類').width + spaceW + btn.offsetWidth + rem; // th の padding
   ctx.font = getComputedStyle(document.querySelector('table')).font;
   let nameW = 0;
   for (const c of categories) nameW = Math.max(nameW, ctx.measureText(c.name).width);
-  const cellW = categories.length ? nameW + rem + 2 : 0; // セルの padding
+  const cellW = categories.length ? nameW + rem + 2 : 0; // セルの padding と罫線
   col.style.width = Math.ceil(Math.max(headW, cellW)) + 'px';
 }
+
+// アイコンフォントなどの読み込みが終わると見出しの幅が変わるので、測り直す
+document.fonts.ready.then(updateCatColWidth);
 
 async function load() {
   try {
