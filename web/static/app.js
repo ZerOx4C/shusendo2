@@ -16,6 +16,24 @@ const fields = [
   { key: 'note', type: 'text' },
 ];
 
+// 入力候補(取引先・用途)。列ごとに datalist を用意し、値を追加すると反映する
+const suggestKeys = ['payee', 'purpose'];
+const suggestSets = {};
+for (const k of suggestKeys) {
+  suggestSets[k] = new Set();
+  const dl = document.createElement('datalist');
+  dl.id = 'list-' + k;
+  document.body.appendChild(dl);
+}
+function addSuggestion(key, value) {
+  const v = (value || '').trim();
+  if (v === '' || suggestSets[key].has(v)) return;
+  suggestSets[key].add(v);
+  const opt = document.createElement('option');
+  opt.value = v;
+  document.getElementById('list-' + key).appendChild(opt);
+}
+
 // 日付入力を YYYY-MM-DD に直す。解釈できない・実在しない場合は null
 function parseDate(text, now = new Date()) {
   const s = text.trim();
@@ -191,6 +209,11 @@ function addRow(t) {
       input.addEventListener('blur', show);
     } else {
       input.value = t[f.key];
+    }
+    if (suggestKeys.includes(f.key)) {
+      input.setAttribute('list', 'list-' + f.key);
+      addSuggestion(f.key, t[f.key]);
+      input.addEventListener('change', () => addSuggestion(f.key, t[f.key]));
     }
     if (!isNum) {
       input.addEventListener('focus', () => input.select());
