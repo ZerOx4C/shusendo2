@@ -1,5 +1,77 @@
+html, body {
+  height: 100%;
+}
 body {
   font-family: sans-serif;
   margin: 0;
-  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+}
+.top {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid #ccc;
+}
+.top h1 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+#status {
+  color: #b00;
+  font-size: 0.9rem;
+}
+/* 画面上部から行ヘッダーまでを固定し、この領域だけをスクロールさせる */
+#scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  min-width: 52rem;
+}
+th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #eee;
+  border-bottom: 1px solid #999;
+  padding: 0.5rem;
+}
+td {
+  border-bottom: 1px solid #ddd;
+  padding: 0;
+}
+td input {
+  box-sizing: border-box;
+  width: 100%;
+  border: 0;
+  padding: 0.6rem 0.5rem;
+  font: inherit;
+  background: transparent;
+}
+td input:focus {
+  outline: 2px solid #48f;
+  outline-offset: -2px;
+  background: #fff;
+}
+td.num input, td.total {
+  text-align: right;
+}
+td.total {
+  padding: 0.6rem 0.5rem;
+  white-space: nowrap;
+}
+/* 末尾の行とボタンが画面の下端に貼り付かないよう余白をとる */
+.footer {
+  padding: 1rem 1rem 40vh;
+}
+.footer button {
+  font: inherit;
+  padding: 0.7rem 1.5rem;
+  touch-action: manipulation;
 }

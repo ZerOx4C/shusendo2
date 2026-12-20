@@ -7,10 +7,21 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main id="app">
+  <header class="top">
     <h1>shusendo2</h1>
-    <p>家計簿ツールの雛形です。</p>
-  </main>
+    <span id="status"></span>
+  </header>
+  <div id="scroller">
+    <table>
+      <thead>
+        <tr>
+          <th>日付</th><th>取引先</th><th>用途</th><th>単価</th><th>件数</th><th>総額</th><th>備考</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="footer"><button type="button" id="add">行を追加</button></div>
+  </div>
   <script src="app.js"></script>
 </body>
 </html>
