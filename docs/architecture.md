@@ -10,6 +10,7 @@
 | `internal/handler/` | ルーティング、静的ファイル配信、JSON API |
 | `web/embed.go` | `web/static` をバイナリに埋め込む |
 | `web/static/` | `index.html` / `style.css` / `app.js` |
+| `web/static/vendor/tabler-icons/` | 同梱したTabler Icons(Webfont版、バージョンは `VERSION`、MIT) |
 
 ## 2. エンドポイント
 
@@ -67,3 +68,7 @@
 
 ### コンテナ
 マルチステージビルドで、`scratch` にバイナリだけを入れる。
+
+## アイコン(Tabler Icons)
+
+`@tabler/icons-webfont` を `web/static/vendor/tabler-icons/` に同梱し、`index.html` で `tabler-icons.min.css` を読み込んでいる(CDNは使わない)。`<i class="ti ti-plus"></i>` のように書くと表示される。アイコン名は https://tabler.io/icons を参照。更新するときは新しい版の `dist/tabler-icons.min.css` とCSSが参照する `dist/fonts/*.woff2` を置き換え、`VERSION` を更新する。`.woff2` のMIME型は、Dockerイメージ内で判別できないことがあるため `internal/handler` の `init` で登録している。

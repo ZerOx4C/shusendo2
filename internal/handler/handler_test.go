@@ -94,3 +94,20 @@ func jsonID(id int64) string {
 	b, _ := json.Marshal(id)
 	return string(b)
 }
+
+func TestTablerIconsAssets(t *testing.T) {
+	h := newTestHandler(t)
+	cases := map[string]string{
+		"/vendor/tabler-icons/tabler-icons.min.css":          "text/css",
+		"/vendor/tabler-icons/fonts/tabler-icons.core.woff2": "font/woff2",
+	}
+	for path, want := range cases {
+		rec := do(h, "GET", path, "")
+		if rec.Code != 200 {
+			t.Fatalf("%s: status %d", path, rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, want) {
+			t.Errorf("%s: Content-Type %q, want %q", path, ct, want)
+		}
+	}
+}

@@ -8,12 +8,18 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"strconv"
 
 	"shusendo2/internal/store"
 	"shusendo2/web"
 )
+
+func init() {
+	// 最小構成のDockerイメージにはMIME表がなく .woff2 が判別できないため明示する。
+	_ = mime.AddExtensionType(".woff2", "font/woff2")
+}
 
 // New はルーティング済みのハンドラーを返す。
 func New(db *sql.DB) (http.Handler, error) {
