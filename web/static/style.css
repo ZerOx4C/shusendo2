@@ -6,6 +6,13 @@ body {
   margin: 0;
   display: flex;
   flex-direction: column;
+  /* UI上の文字を選択させない(入力欄は下で戻す) */
+  -webkit-user-select: none;
+  user-select: none;
+}
+input, textarea, select, [contenteditable], [contenteditable] * {
+  -webkit-user-select: text;
+  user-select: text;
 }
 .top {
   display: flex;

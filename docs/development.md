@@ -17,6 +17,7 @@
 ## フロントエンド
 
 - マウスとタッチの両方で使えるようにする
+- UIのテキスト選択は style.css で無効化している(`user-select: none`)。入力欄(input / textarea / select / [contenteditable])だけ選択可能に戻す
 
 ## コード全般
 
