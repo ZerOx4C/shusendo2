@@ -33,18 +33,31 @@ table {
   border-spacing: 0;
   width: 100%;
   min-width: 52rem;
+  font-size: small;
 }
 th {
   position: sticky;
   top: 0;
   z-index: 1;
   background: #eee;
-  border-bottom: 1px solid #999;
   padding: 0.5rem;
 }
 td {
-  border-bottom: 1px solid #ddd;
   padding: 0;
+}
+tbody tr:nth-child(even) {
+  background: #f5f5f5;
+}
+#blank {
+  cursor: pointer;
+}
+#blank td::before {
+  content: '\00a0';
+  display: block;
+  padding: 0.6rem 0.5rem;
+}
+#blank:hover {
+  background: #e6f0ff;
 }
 td input {
   box-sizing: border-box;
@@ -69,9 +82,4 @@ td.total {
 /* 末尾の行とボタンが画面の下端に貼り付かないよう余白をとる */
 .footer {
   padding: 1rem 1rem 40vh;
-}
-.footer button {
-  font: inherit;
-  padding: 0.7rem 1.5rem;
-  touch-action: manipulation;
 }

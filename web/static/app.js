@@ -2,6 +2,7 @@
 'use strict';
 
 const rowsEl = document.getElementById('rows');
+const blankEl = document.getElementById('blank');
 const scroller = document.getElementById('scroller');
 const statusEl = document.getElementById('status');
 
@@ -62,7 +63,7 @@ function addRow(t) {
     tr.appendChild(td);
   }
   updateTotal();
-  rowsEl.appendChild(tr);
+  rowsEl.insertBefore(tr, blankEl);
 }
 
 function scrollToBottom() {
@@ -80,7 +81,7 @@ async function load() {
   }
 }
 
-document.getElementById('add').addEventListener('click', async () => {
+blankEl.addEventListener('click', async () => {
   try {
     const res = await fetch('/api/transactions', { method: 'POST' });
     if (!res.ok) throw new Error(await res.text());
