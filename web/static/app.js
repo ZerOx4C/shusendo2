@@ -10,9 +10,9 @@ const fields = [
   { key: 'date', type: 'date' },
   { key: 'payee', type: 'text' },
   { key: 'purpose', type: 'text' },
-  { key: 'unitPrice', type: 'number' },
-  { key: 'taxRate', type: 'number' }, // 消費税率(%)。総額の計算には使わない
-  { key: 'quantity', type: 'number' },
+  { key: 'unitPrice', type: 'number', fmt: (n) => '¥' + n.toLocaleString('en-US') },
+  { key: 'taxRate', type: 'number', fmt: (n) => n + '%' }, // 消費税率(%)。総額の計算には使わない
+  { key: 'quantity', type: 'number', fmt: (n) => 'x ' + n },
   { key: 'note', type: 'text' },
 ];
 
@@ -176,16 +176,29 @@ function addRow(t) {
       continue;
     }
     const input = document.createElement('input');
-    input.type = f.type;
-    if (f.type === 'number') {
+    const isNum = f.type === 'number';
+    input.type = 'text';
+    const show = () => { input.value = t[f.key] === 0 ? '' : f.fmt(t[f.key]); };
+    if (isNum) {
       td.className = 'num';
-      input.min = '0';
-      input.step = '1';
       input.inputMode = 'numeric';
+      show();
+      input.addEventListener('focus', () => {
+        input.value = t[f.key] === 0 ? '' : String(t[f.key]);
+        input.select();
+      });
+      input.addEventListener('blur', show);
+    } else {
+      input.value = t[f.key];
     }
-    input.value = f.type === 'number' && t[f.key] === 0 ? '' : t[f.key];
     input.addEventListener('input', () => {
-      t[f.key] = f.type === 'number' ? (parseInt(input.value, 10) || 0) : input.value;
+      if (isNum) {
+        const digits = input.value.replace(/[^0-9]/g, '');
+        if (digits !== input.value) input.value = digits;
+        t[f.key] = parseInt(digits, 10) || 0;
+      } else {
+        t[f.key] = input.value;
+      }
       updateTotal();
     });
     input.addEventListener('change', save);
