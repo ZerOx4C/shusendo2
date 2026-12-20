@@ -61,6 +61,7 @@ function addRow(t) {
   delBtn.type = 'button';
   delBtn.className = 'ti ti-trash';
   delBtn.title = '削除';
+  if (t.id !== undefined) delTd.appendChild(delBtn);
 
   const showStatus = (msg) => { statusEl.textContent = msg; };
 
