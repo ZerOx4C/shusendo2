@@ -92,7 +92,7 @@ td input {
 td input:focus {
   outline: 2px solid #48f;
   outline-offset: -2px;
-  background: #fff;
+  background: transparent;
 }
 td.date {
   position: relative;
