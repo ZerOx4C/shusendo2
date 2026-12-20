@@ -419,11 +419,30 @@ async function loadTransactions() {
   addRow(newBlank());
 }
 
+// 分類列の幅を、最長の分類名と見出し(分類+設定ボタン)に合わせる
+function updateCatColWidth() {
+  const col = document.querySelector('col.col-cat');
+  const th = document.querySelector('th:has(#cat-settings)');
+  if (!col || !th) return;
+  const ctx = document.createElement('canvas').getContext('2d');
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const btn = document.getElementById('cat-settings');
+  ctx.font = getComputedStyle(th).font;
+  const spaceW = ctx.measureText(' ').width;
+  const headW = ctx.measureText('分類').width + spaceW + btn.offsetWidth + rem; // th の padding
+  ctx.font = getComputedStyle(document.querySelector('table')).font;
+  let nameW = 0;
+  for (const c of categories) nameW = Math.max(nameW, ctx.measureText(c.name).width);
+  const cellW = categories.length ? nameW + rem + 2 : 0; // セルの padding
+  col.style.width = Math.ceil(Math.max(headW, cellW)) + 'px';
+}
+
 async function load() {
   try {
     const catRes = await fetch('/api/categories');
     if (!catRes.ok) throw new Error(await catRes.text());
     categories = await catRes.json();
+    updateCatColWidth();
     await loadTransactions();
     scrollToBottom();
   } catch (e) {
@@ -498,6 +517,7 @@ async function saveCategories() {
     });
     if (!res.ok) throw new Error(await res.text());
     categories = await res.json();
+    updateCatColWidth();
   } catch (e) {
     catError.textContent = '保存に失敗しました: ' + e.message;
     return;
