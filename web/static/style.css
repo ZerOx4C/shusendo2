@@ -128,3 +128,9 @@ td.total {
 .footer {
   padding: 1rem 1rem 40vh;
 }
+th {
+  text-align: left;
+}
+th.num {
+  text-align: right;
+}
