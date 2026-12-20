@@ -2,7 +2,6 @@
 'use strict';
 
 const rowsEl = document.getElementById('rows');
-const blankEl = document.getElementById('blank');
 const scroller = document.getElementById('scroller');
 const statusEl = document.getElementById('status');
 
@@ -42,15 +41,84 @@ function formatTotal(t) {
   return (t.unitPrice * t.quantity).toLocaleString('ja-JP');
 }
 
+function newBlank() {
+  return { date: '', payee: '', purpose: '', unitPrice: 0, taxRate: 0, quantity: 0, note: '' };
+}
+
+function isEmpty(t) {
+  return t.date === '' && t.payee === '' && t.purpose === '' && t.note === '' &&
+    t.unitPrice === 0 && t.taxRate === 0 && t.quantity === 0;
+}
+
+// 行を追加する。t.id が無ければ入力前の空行で、入力を始めた時点でサーバーに作成する
 function addRow(t) {
   if (t.taxRate === undefined) t.taxRate = 0;
   const tr = document.createElement('tr');
+  let creating = t.id === undefined ? null : Promise.resolve();
+  const delTd = document.createElement('td');
+  delTd.className = 'del';
+  const delBtn = document.createElement('button');
+  delBtn.type = 'button';
+  delBtn.className = 'ti ti-trash';
+  delBtn.title = '削除';
+
+  const showStatus = (msg) => { statusEl.textContent = msg; };
+
+  const create = () => {
+    creating = (async () => {
+      try {
+        const res = await fetch('/api/transactions', { method: 'POST' });
+        if (!res.ok) throw new Error(await res.text());
+        t.id = (await res.json()).id;
+        showStatus('');
+      } catch (e) {
+        creating = null;
+        showStatus('追加に失敗しました: ' + e.message);
+        throw e;
+      }
+    })();
+    return creating;
+  };
+
+  // 空行に入力が始まったら通常の行にして、下に新しい空行を出す
+  const activate = () => {
+    if (creating) return;
+    create().catch(() => {});
+    delTd.appendChild(delBtn);
+    addRow(newBlank());
+    scrollToBottom();
+  };
+
+  const remove = async () => {
+    try {
+      if (creating) await creating;
+      if (t.id !== undefined) {
+        const res = await fetch('/api/transactions/' + t.id, { method: 'DELETE' });
+        if (!res.ok) throw new Error(await res.text());
+      }
+      tr.remove();
+      showStatus('');
+    } catch (e) {
+      showStatus('削除に失敗しました: ' + e.message);
+    }
+  };
+  delBtn.addEventListener('click', remove);
+
+  tr.addEventListener('input', activate);
+  tr.addEventListener('focusout', (ev) => {
+    if (ev.relatedTarget && tr.contains(ev.relatedTarget)) return;
+    // 作成済みで中身が空に戻った行は消す(未入力の末尾の空行は残す)
+    if (creating && isEmpty(t)) remove();
+  });
+
   const totalTd = document.createElement('td');
   totalTd.className = 'total';
   const updateTotal = () => { totalTd.textContent = formatTotal(t); };
 
   const save = async () => {
     try {
+      if (!creating) await create();
+      await creating;
       const res = await fetch('/api/transactions/' + t.id, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -89,6 +157,7 @@ function addRow(t) {
         if (!picker.value) return;
         t.date = picker.value;
         input.value = t.date;
+        activate();
         save();
       });
       input.addEventListener('change', () => {
@@ -122,8 +191,9 @@ function addRow(t) {
     td.appendChild(input);
     tr.appendChild(td);
   }
+  tr.appendChild(delTd);
   updateTotal();
-  rowsEl.insertBefore(tr, blankEl);
+  rowsEl.appendChild(tr);
 }
 
 function scrollToBottom() {
@@ -135,22 +205,11 @@ async function load() {
     const res = await fetch('/api/transactions');
     if (!res.ok) throw new Error(await res.text());
     for (const t of await res.json()) addRow(t);
+    addRow(newBlank());
     scrollToBottom();
   } catch (e) {
     statusEl.textContent = '読み込みに失敗しました: ' + e.message;
   }
 }
-
-blankEl.addEventListener('click', async () => {
-  try {
-    const res = await fetch('/api/transactions', { method: 'POST' });
-    if (!res.ok) throw new Error(await res.text());
-    addRow(await res.json());
-    statusEl.textContent = '';
-    scrollToBottom();
-  } catch (e) {
-    statusEl.textContent = '追加に失敗しました: ' + e.message;
-  }
-});
 
 load();
