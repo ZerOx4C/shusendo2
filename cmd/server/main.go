@@ -19,7 +19,7 @@ func main() {
 	}
 	defer db.Close()
 
-	h, err := handler.New()
+	h, err := handler.New(db)
 	if err != nil {
 		log.Fatalf("ハンドラーを作れない: %v", err)
 	}

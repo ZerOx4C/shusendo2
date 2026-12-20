@@ -6,8 +6,8 @@
 |---|---|
 | `cmd/server/main.go` | エントリポイント。設定読み込み、DBを開く、HTTPサーバー起動 |
 | `internal/config/` | 環境変数からの設定読み込み |
-| `internal/store/` | SQLiteを開く処理 |
-| `internal/handler/` | ルーティングと静的ファイル配信 |
+| `internal/store/` | SQLiteを開く処理、テーブル作成、取引の取得・追加・更新 |
+| `internal/handler/` | ルーティング、静的ファイル配信、JSON API |
 | `web/embed.go` | `web/static` をバイナリに埋め込む |
 | `web/static/` | `index.html` / `style.css` / `app.js` |
 
@@ -16,20 +16,41 @@
 | パス | 内容 |
 |---|---|
 | `GET /` ほか | 埋め込んだ静的ファイルを返す(`/` は `index.html`) |
+| `GET /api/transactions` | 取引の一覧を表示順(日付の昇順→IDの昇順、日付が空の行は末尾)の配列で返す |
+| `POST /api/transactions` | 取引を追加し、採番済みの取引を `201` で返す。本文が空なら空の行を追加する |
+| `PUT /api/transactions/{id}` | 取引の全項目を本文の内容で置き換え、更新後の取引を返す。無いIDは `404` |
 
-APIはまだ無い。
+取引のJSONは `{"id":1,"date":"2026-12-20","payee":"","purpose":"","unitPrice":0,"quantity":0,"note":""}` の形。`date` は `YYYY-MM-DD`(未入力は空文字)。総額は返さず、画面側で単価×件数で求める。
 
-## 3. 画面
+## 3. テーブル
+
+起動時に `CREATE TABLE IF NOT EXISTS` で作る。
+
+### transactions(取引)
+
+| 列 | 型 | 内容 |
+|---|---|---|
+| `id` | INTEGER PRIMARY KEY AUTOINCREMENT | ID |
+| `date` | TEXT NOT NULL DEFAULT '' | 日付(`YYYY-MM-DD`) |
+| `payee` | TEXT NOT NULL DEFAULT '' | 取引先 |
+| `purpose` | TEXT NOT NULL DEFAULT '' | 用途 |
+| `unit_price` | INTEGER NOT NULL DEFAULT 0 | 単価(円) |
+| `quantity` | INTEGER NOT NULL DEFAULT 0 | 件数 |
+| `note` | TEXT NOT NULL DEFAULT '' | 備考 |
+
+総額は単価×件数で求めるため保存しない。
+
+## 4. 画面
 
 雛形の1画面のみ(タイトルと説明文を表示する)。
 
-## 4. 設計判断
+## 5. 設計判断
 
 ### 待ち受け
 `:8080` で待ち受ける。リバースプロキシ(Caddy)から `http://<ホスト名>.local` の形のサブドメインでつなぐ前提。
 
 ### データフォルダ
-環境変数 `SHUSENDO_DATA_DIR` で指定する。未指定なら `/data`。起動時にSQLiteのDBファイル `shusendo2.db` を開き、無ければ作る。テーブルはまだ無い。
+環境変数 `SHUSENDO_DATA_DIR` で指定する。未指定なら `/data`。起動時にSQLiteのDBファイル `shusendo2.db` を開き、無ければ作る。テーブルは起動時に無ければ作る(「3. テーブル」)。
 
 ### SQLiteドライバ
 `modernc.org/sqlite` を使う。CGO不要で静的バイナリ1つにできるため。

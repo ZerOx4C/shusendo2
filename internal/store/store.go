@@ -1,8 +1,9 @@
-// Package store はSQLiteの接続を扱う。
+// Package store はSQLiteの接続と取引データの読み書きを扱う。
 package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,7 +14,33 @@ import (
 // DBFileName はデータフォルダ内のDBファイル名。
 const DBFileName = "shusendo2.db"
 
-// Open はデータフォルダ内のDBファイルを開く(無ければ作る)。
+// ErrNotFound は指定したIDの取引が無いことを表す。
+var ErrNotFound = errors.New("取引が見つからない")
+
+// schema は起動時に作るテーブル。総額は単価×件数で求めるため保存しない。
+const schema = `
+CREATE TABLE IF NOT EXISTS transactions (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	date       TEXT    NOT NULL DEFAULT '',
+	payee      TEXT    NOT NULL DEFAULT '',
+	purpose    TEXT    NOT NULL DEFAULT '',
+	unit_price INTEGER NOT NULL DEFAULT 0,
+	quantity   INTEGER NOT NULL DEFAULT 0,
+	note       TEXT    NOT NULL DEFAULT ''
+)`
+
+// Transaction は取引1件。日付は "YYYY-MM-DD" 形式の文字列(未入力なら空)。
+type Transaction struct {
+	ID        int64  `json:"id"`
+	Date      string `json:"date"`
+	Payee     string `json:"payee"`
+	Purpose   string `json:"purpose"`
+	UnitPrice int64  `json:"unitPrice"`
+	Quantity  int64  `json:"quantity"`
+	Note      string `json:"note"`
+}
+
+// Open はデータフォルダ内のDBファイルを開き(無ければ作る)、テーブルを用意する。
 func Open(dataDir string) (*sql.DB, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, fmt.Errorf("データフォルダを作れない: %w", err)
@@ -27,5 +54,62 @@ func Open(dataDir string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("テーブルを作れない: %w", err)
+	}
 	return db, nil
+}
+
+// ListTransactions は取引を表示順で返す。
+// 日付の昇順、同じ日付ならIDの昇順。日付が空の行は末尾に置く。
+func ListTransactions(db *sql.DB) ([]Transaction, error) {
+	rows, err := db.Query(`SELECT id, date, payee, purpose, unit_price, quantity, note
+		FROM transactions ORDER BY date = '', date, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []Transaction{}
+	for rows.Next() {
+		var t Transaction
+		if err := rows.Scan(&t.ID, &t.Date, &t.Payee, &t.Purpose, &t.UnitPrice, &t.Quantity, &t.Note); err != nil {
+			return nil, err
+		}
+		list = append(list, t)
+	}
+	return list, rows.Err()
+}
+
+// AddTransaction は取引を追加し、採番したIDを入れて返す。t.ID は無視する。
+func AddTransaction(db *sql.DB, t Transaction) (Transaction, error) {
+	res, err := db.Exec(`INSERT INTO transactions (date, payee, purpose, unit_price, quantity, note)
+		VALUES (?, ?, ?, ?, ?, ?)`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.Quantity, t.Note)
+	if err != nil {
+		return Transaction{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Transaction{}, err
+	}
+	t.ID = id
+	return t, nil
+}
+
+// UpdateTransaction は t.ID の取引の全項目を t の内容で置き換える。
+func UpdateTransaction(db *sql.DB, t Transaction) error {
+	res, err := db.Exec(`UPDATE transactions
+		SET date = ?, payee = ?, purpose = ?, unit_price = ?, quantity = ?, note = ?
+		WHERE id = ?`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.Quantity, t.Note, t.ID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
