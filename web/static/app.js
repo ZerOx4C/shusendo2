@@ -16,6 +16,27 @@ const fields = [
   { key: 'note', type: 'text' },
 ];
 
+// 日付入力を YYYY-MM-DD に直す。解釈できない・実在しない場合は null
+function parseDate(text, now = new Date()) {
+  const s = text.trim();
+  let y, m, d;
+  let r;
+  if ((r = /^(\d{4})(\d{2})(\d{2})$/.exec(s))) {
+    [, y, m, d] = r;
+  } else if ((r = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(s))) {
+    [, y, m, d] = r;
+  } else if ((r = /^(\d{2})(\d{2})$/.exec(s)) || (r = /^(\d{1,2})[-/](\d{1,2})$/.exec(s))) {
+    y = now.getFullYear();
+    [, m, d] = r;
+  } else {
+    return null;
+  }
+  y = Number(y); m = Number(m); d = Number(d);
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  return String(y).padStart(4, '0') + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+}
+
 function formatTotal(t) {
   return (t.unitPrice * t.quantity).toLocaleString('ja-JP');
 }
@@ -45,6 +66,43 @@ function addRow(t) {
       tr.appendChild(totalTd);
     }
     const td = document.createElement('td');
+    if (f.type === 'date') {
+      td.className = 'date';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = t.date;
+      const picker = document.createElement('input');
+      picker.type = 'date';
+      picker.className = 'picker';
+      picker.tabIndex = -1;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ti ti-calendar';
+      btn.tabIndex = -1;
+      btn.addEventListener('click', () => {
+        picker.value = t.date;
+        if (picker.showPicker) picker.showPicker();
+      });
+      picker.addEventListener('change', () => {
+        if (!picker.value) return;
+        t.date = picker.value;
+        input.value = t.date;
+        save();
+      });
+      input.addEventListener('change', () => {
+        const v = input.value.trim() === '' ? '' : parseDate(input.value);
+        if (v === null) {
+          input.value = t.date;
+          return;
+        }
+        input.value = v;
+        t.date = v;
+        save();
+      });
+      td.append(btn, input, picker);
+      tr.appendChild(td);
+      continue;
+    }
     const input = document.createElement('input');
     input.type = f.type;
     if (f.type === 'number') {
