@@ -134,3 +134,7 @@ th {
 th.num {
   text-align: right;
 }
+/* 列の間に薄い縦罫線だけを引く(隣り合うセルの左側のみ。先頭列には付けない) */
+th + th, td + td {
+  border-left: 1px solid #ddd;
+}
