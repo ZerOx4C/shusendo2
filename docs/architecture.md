@@ -6,7 +6,7 @@
 |---|---|
 | `cmd/server/main.go` | エントリポイント。設定読み込み、DBを開く、HTTPサーバー起動 |
 | `internal/config/` | 環境変数からの設定読み込み |
-| `internal/store/` | SQLiteを開く処理、テーブル作成、取引の取得・追加・更新 |
+| `internal/store/` | SQLiteを開く処理、テーブル作成、取引の取得・追加・更新、分類の取得・置き換え |
 | `internal/handler/` | ルーティング、静的ファイル配信、JSON API |
 | `web/embed.go` | `web/static` をバイナリに埋め込む |
 | `web/static/` | `index.html` / `style.css` / `app.js` |
@@ -20,13 +20,25 @@
 | `GET /api/transactions` | 取引の一覧を表示順(日付の昇順→IDの昇順、日付が空の行は末尾)の配列で返す |
 | `POST /api/transactions` | 取引を追加し、採番済みの取引を `201` で返す。本文が空なら空の行を追加する |
 | `PUT /api/transactions/{id}` | 取引の全項目を本文の内容で置き換え、更新後の取引を返す。無いIDは `404` |
+| `GET /api/categories` | 分類の一覧を表示順の配列で返す |
+| `PUT /api/categories` | 本文の分類の配列で一覧全体を置き換え、置き換え後の一覧を返す(下記) |
 | `DELETE /api/transactions/{id}` | 取引を削除し、本文なしの `204` を返す。IDが不正なら `400`、無いIDは `404` |
+| `GET /api/categories` | 分類の一覧を表示順の配列で返す |
+| `PUT /api/categories` | 本文の分類の配列で一覧全体を置き換え、置き換え後の一覧を返す(下記) |
 
-取引のJSONは `{"id":1,"date":"2026-12-20","payee":"","purpose":"","unitPrice":0,"taxRate":0,"quantity":0,"note":""}` の形。`date` は `YYYY-MM-DD`(未入力は空文字)。`taxRate` は消費税率(%、整数)で、記録と表示のみに使う。総額は返さず、画面側で単価×件数で求める(税率は使わない)。
+取引のJSONは `{"id":1,"date":"2026-12-20","payee":"","purpose":"","unitPrice":0,"taxRate":0,"quantity":0,"note":"","category":""}` の形。`date` は `YYYY-MM-DD`(未入力は空文字)。`taxRate` は消費税率(%、整数)で、記録と表示のみに使う。総額は返さず、画面側で単価×件数で求める(税率は使わない)。`category` は分類の名前(未設定は空文字)。
+
+分類のJSONは `{"id":1,"name":"食費","description":""}` の形。`PUT /api/categories` の本文は分類設定で決定した一覧全体の配列で、並び順がそのまま表示順になる。
+
+- `id` が0(省略)の分類は新規に追加し、既存の `id` はその分類の更新として扱う。配列に無い既存の分類は削除する。
+- 名前を変えた分類は、旧名を使っている取引の `category` を新しい名前に置き換える(入れ替えも可)。削除した分類を使っている取引はそのままにする。分類の置き換えと取引の置換は1つのDBトランザクションで行う。
+- 名前は前後の空白を除いて保存する。名前が空、名前の重複、`id` の重複、存在しない `id`、配列でない本文(`null` を含む)は `400` で、何も変えない。空の配列なら全分類を削除する。
+
+同じ用途の取引で最も多い分類は、画面が持つ取引の一覧から求められるため、APIは設けない。
 
 ## 3. テーブル
 
-起動時に `CREATE TABLE IF NOT EXISTS` で作る。後から足した列(`tax_rate`)が古いDBファイルに無ければ、起動時に `ALTER TABLE ... ADD COLUMN` で足す(既存の行は既定値の0になる)。
+起動時に `CREATE TABLE IF NOT EXISTS` で作る。後から足した列(`tax_rate`、`category`)が古いDBファイルに無ければ、起動時に `ALTER TABLE ... ADD COLUMN` で足す(既存の行は既定値の0・空文字になる)。
 
 ### transactions(取引)
 
@@ -40,8 +52,18 @@
 | `tax_rate` | INTEGER NOT NULL DEFAULT 0 | 消費税率(%) |
 | `quantity` | INTEGER NOT NULL DEFAULT 0 | 件数 |
 | `note` | TEXT NOT NULL DEFAULT '' | 備考 |
+| `category` | TEXT NOT NULL DEFAULT '' | 分類の名前(`categories.name` の値を文字列で持つ。削除された分類の名前が残ることもある) |
 
 総額は単価×件数で求めるため保存しない。
+
+### categories(分類)
+
+| 列 | 型 | 内容 |
+|---|---|---|
+| `id` | INTEGER PRIMARY KEY AUTOINCREMENT | ID |
+| `name` | TEXT NOT NULL UNIQUE | 名前 |
+| `description` | TEXT NOT NULL DEFAULT '' | 説明 |
+| `sort_order` | INTEGER NOT NULL DEFAULT 0 | 表示順(昇順) |
 
 ## 4. 画面
 

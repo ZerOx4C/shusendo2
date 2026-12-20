@@ -33,6 +33,8 @@ func New(db *sql.DB) (http.Handler, error) {
 	mux.HandleFunc("POST /api/transactions", a.addTransaction)
 	mux.HandleFunc("PUT /api/transactions/{id}", a.updateTransaction)
 	mux.HandleFunc("DELETE /api/transactions/{id}", a.deleteTransaction)
+	mux.HandleFunc("GET /api/categories", a.listCategories)
+	mux.HandleFunc("PUT /api/categories", a.replaceCategories)
 	mux.Handle("/", http.FileServerFS(sub))
 	return mux, nil
 }
@@ -105,6 +107,39 @@ func (a *api) deleteTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) listCategories(w http.ResponseWriter, r *http.Request) {
+	list, err := store.ListCategories(a.db)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// replaceCategories は分類の一覧全体を本文の配列で置き換え、置き換え後の一覧を返す。
+func (a *api) replaceCategories(w http.ResponseWriter, r *http.Request) {
+	var list []store.Category
+	if err := json.NewDecoder(r.Body).Decode(&list); err != nil {
+		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if list == nil {
+		http.Error(w, "分類の配列が無い", http.StatusBadRequest)
+		return
+	}
+	list, err := store.ReplaceCategories(a.db, list)
+	if err != nil {
+		var invalid *store.InvalidCategoriesError
+		if errors.As(err, &invalid) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

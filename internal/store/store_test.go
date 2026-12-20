@@ -2,8 +2,10 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -50,7 +52,7 @@ func TestTransactions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := Transaction{ID: b.ID, Date: "2026-12-02", Payee: "店", Purpose: "食費", UnitPrice: 120, TaxRate: 10, Quantity: 3, Note: "メモ"}
+	want := Transaction{ID: b.ID, Date: "2026-12-02", Payee: "店", Purpose: "食費", UnitPrice: 120, TaxRate: 10, Quantity: 3, Note: "メモ", Category: "食費"}
 	if err := UpdateTransaction(db, want); err != nil {
 		t.Fatal(err)
 	}
@@ -162,5 +164,166 @@ func TestDeleteTransaction(t *testing.T) {
 	}
 	if len(list) != 1 || list[0].ID != b.ID {
 		t.Fatalf("一覧が違う: %+v", list)
+	}
+}
+
+// category 列が無い古いDBを開くと列が足され、既存の行の分類は空になる。
+func TestOpenAddsCategoryColumn(t *testing.T) {
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", filepath.Join(dir, DBFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE transactions (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		date       TEXT    NOT NULL DEFAULT '',
+		payee      TEXT    NOT NULL DEFAULT '',
+		purpose    TEXT    NOT NULL DEFAULT '',
+		unit_price INTEGER NOT NULL DEFAULT 0,
+		tax_rate   INTEGER NOT NULL DEFAULT 0,
+		quantity   INTEGER NOT NULL DEFAULT 0,
+		note       TEXT    NOT NULL DEFAULT ''
+	);
+	INSERT INTO transactions (date, payee, purpose, unit_price, tax_rate, quantity, note)
+		VALUES ('2026-12-01', '店', '食費', 100, 8, 2, 'メモ')`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	list, err := ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Transaction{ID: 1, Date: "2026-12-01", Payee: "店", Purpose: "食費", UnitPrice: 100, TaxRate: 8, Quantity: 2, Note: "メモ"}
+	if len(list) != 1 || list[0] != want {
+		t.Fatalf("既存の行が違う: %+v", list)
+	}
+
+	want.Category = "食費"
+	if err := UpdateTransaction(db, want); err != nil {
+		t.Fatal(err)
+	}
+	list, err = ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0] != want {
+		t.Fatalf("更新内容が違う: %+v", list)
+	}
+	if _, err := ListCategories(db); err != nil {
+		t.Fatalf("分類のテーブルが無い: %v", err)
+	}
+}
+
+func categoryNames(list []Category) []string {
+	names := []string{}
+	for _, c := range list {
+		names = append(names, c.Name)
+	}
+	return names
+}
+
+func TestReplaceCategories(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	list, err := ListCategories(db)
+	if err != nil || len(list) != 0 {
+		t.Fatalf("空の一覧が違う: %+v %v", list, err)
+	}
+
+	list, err = ReplaceCategories(db, []Category{
+		{Name: " 食費 ", Description: "食べ物"},
+		{Name: "日用品"},
+		{Name: "交通費"},
+		{Name: "娯楽"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(categoryNames(list), ","); got != "食費,日用品,交通費,娯楽" {
+		t.Fatalf("追加後の一覧が違う: %s", got)
+	}
+	if list[0].ID == 0 || list[0].Description != "食べ物" {
+		t.Fatalf("追加した分類が違う: %+v", list[0])
+	}
+	food, daily, transport, fun := list[0], list[1], list[2], list[3]
+
+	add := func(category string) int64 {
+		tr, err := AddTransaction(db, Transaction{Category: category})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tr.ID
+	}
+	tFood := add("食費")
+	tDaily := add("日用品")
+	tTransport := add("交通費")
+	tFun := add("娯楽")
+	tNone := add("")
+
+	// 食費と日用品の名前を入れ替え、交通費を改名、娯楽を削除、新規を追加、並びも変える
+	food.Name, daily.Name = "日用品", "食費"
+	transport.Name = "交通"
+	list, err = ReplaceCategories(db, []Category{transport, {Name: "医療"}, food, daily})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(categoryNames(list), ","); got != "交通,医療,日用品,食費" {
+		t.Fatalf("置き換え後の一覧が違う: %s", got)
+	}
+	if list[0].ID != transport.ID || list[2].ID != food.ID || list[3].ID != daily.ID {
+		t.Fatalf("IDが保たれていない: %+v", list)
+	}
+	if list[1].ID == fun.ID || list[1].ID == 0 {
+		t.Fatalf("新規の分類のIDが不正: %+v", list[1])
+	}
+
+	trs, err := ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int64]string{tFood: "日用品", tDaily: "食費", tTransport: "交通", tFun: "娯楽", tNone: ""}
+	for _, tr := range trs {
+		if tr.Category != want[tr.ID] {
+			t.Errorf("取引 %d の分類が違う: %q, want %q", tr.ID, tr.Category, want[tr.ID])
+		}
+	}
+
+	// 不正な一覧はエラーで、内容は変わらない
+	bad := [][]Category{
+		{{Name: "  "}},
+		{{Name: "A"}, {Name: "A"}},
+		{{Name: "A"}, {Name: " A"}},
+		{{ID: 9999, Name: "A"}},
+		{{ID: food.ID, Name: "A"}, {ID: food.ID, Name: "B"}},
+	}
+	for _, b := range bad {
+		var invalid *InvalidCategoriesError
+		if _, err := ReplaceCategories(db, b); !errors.As(err, &invalid) {
+			t.Errorf("%+v: InvalidCategoriesError にならない: %v", b, err)
+		}
+	}
+	after, err := ListCategories(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(categoryNames(after), ","); got != "交通,医療,日用品,食費" {
+		t.Fatalf("エラー後に一覧が変わった: %s", got)
+	}
+
+	// 空の一覧で全部消せる
+	list, err = ReplaceCategories(db, []Category{})
+	if err != nil || len(list) != 0 {
+		t.Fatalf("全削除できない: %+v %v", list, err)
 	}
 }

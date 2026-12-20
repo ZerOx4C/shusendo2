@@ -65,7 +65,7 @@ func TestTransactionsAPI(t *testing.T) {
 
 	// 全項目を更新
 	path := "/api/transactions/" + jsonID(added.ID)
-	body := `{"date":"2026-12-20","payee":"店","purpose":"食費","unitPrice":150,"taxRate":10,"quantity":2,"note":"メモ"}`
+	body := `{"date":"2026-12-20","payee":"店","purpose":"食費","unitPrice":150,"taxRate":10,"quantity":2,"note":"メモ","category":"食費"}`
 	rec = do(h, "PUT", path, body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("更新できない: %d %s", rec.Code, rec.Body.String())
@@ -76,7 +76,7 @@ func TestTransactionsAPI(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	want := store.Transaction{ID: added.ID, Date: "2026-12-20", Payee: "店", Purpose: "食費", UnitPrice: 150, TaxRate: 10, Quantity: 2, Note: "メモ"}
+	want := store.Transaction{ID: added.ID, Date: "2026-12-20", Payee: "店", Purpose: "食費", UnitPrice: 150, TaxRate: 10, Quantity: 2, Note: "メモ", Category: "食費"}
 	if len(list) != 1 || list[0] != want {
 		t.Fatalf("一覧が違う: %+v", list)
 	}
@@ -135,6 +135,72 @@ func TestTablerIconsAssets(t *testing.T) {
 		}
 		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, want) {
 			t.Errorf("%s: Content-Type %q, want %q", path, ct, want)
+		}
+	}
+}
+
+func TestCategoriesAPI(t *testing.T) {
+	h := newTestHandler(t)
+
+	rec := do(h, "GET", "/api/categories", "")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("空の一覧が違う: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = do(h, "PUT", "/api/categories", `[{"name":"食費","description":"食べ物"},{"name":"日用品"}]`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("置き換えできない: %d %s", rec.Code, rec.Body.String())
+	}
+	var list []store.Category
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].Name != "食費" || list[0].Description != "食べ物" || list[1].Name != "日用品" {
+		t.Fatalf("置き換え後の一覧が違う: %+v", list)
+	}
+
+	// 食費を使う取引を作り、食費を改名・日用品を削除する
+	rec = do(h, "POST", "/api/transactions", `{"category":"食費"}`)
+	var tr store.Transaction
+	if err := json.Unmarshal(rec.Body.Bytes(), &tr); err != nil {
+		t.Fatal(err)
+	}
+	rec = do(h, "POST", "/api/transactions", `{"category":"日用品"}`)
+	var tr2 store.Transaction
+	if err := json.Unmarshal(rec.Body.Bytes(), &tr2); err != nil {
+		t.Fatal(err)
+	}
+	body := `[{"id":` + jsonID(list[0].ID) + `,"name":"食料品","description":"食べ物"}]`
+	rec = do(h, "PUT", "/api/categories", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("改名できない: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = do(h, "GET", "/api/categories", "")
+	var got []store.Category
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != (store.Category{ID: list[0].ID, Name: "食料品", Description: "食べ物"}) {
+		t.Fatalf("改名後の一覧が違う: %+v", got)
+	}
+	rec = do(h, "GET", "/api/transactions", "")
+	var trs []store.Transaction
+	if err := json.Unmarshal(rec.Body.Bytes(), &trs); err != nil {
+		t.Fatal(err)
+	}
+	cats := map[int64]string{}
+	for _, x := range trs {
+		cats[x.ID] = x.Category
+	}
+	if cats[tr.ID] != "食料品" || cats[tr2.ID] != "日用品" {
+		t.Fatalf("取引の分類が違う: %+v", trs)
+	}
+
+	// 異常系
+	for _, b := range []string{`[{"name":""}]`, `[{"name":"A"},{"name":"A"}]`, `[{"id":9999,"name":"A"}]`, `{`, `null`, `{"name":"A"}`} {
+		if rec := do(h, "PUT", "/api/categories", b); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: 400にならない: %d", b, rec.Code)
 		}
 	}
 }
