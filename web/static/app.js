@@ -184,7 +184,7 @@ function parseDate(text, now = new Date()) {
 }
 
 function formatTotal(t) {
-  return (t.unitPrice * t.quantity).toLocaleString('ja-JP');
+  return '¥' + (t.unitPrice * t.quantity).toLocaleString('en-US');
 }
 
 function newBlank() {

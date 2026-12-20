@@ -59,8 +59,8 @@ tbody tr:nth-child(even) {
 }
 /* 日付: YYYY-MM-DD + カレンダーボタン + 入力欄 padding */
 col.col-date { width: calc(10ch + 3rem); }
-/* 単価・総額: カンマ込み8桁(10文字) + padding + スピンボタン */
-col.col-money { width: calc(10ch + 2.5rem); }
+/* 単価・総額: ¥+カンマ込み8桁(11文字)を想定 + padding + スピンボタン分の余白 */
+col.col-money { width: calc(11ch + 2.5rem); }
 /* 件数: 3桁 + padding + スピンボタン */
 col.col-count { width: calc(3ch + 2.5rem); }
 /* 消費税: 3桁 + padding + スピンボタン */
