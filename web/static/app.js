@@ -410,18 +410,109 @@ function scrollToBottom() {
   scroller.scrollTop = scroller.scrollHeight;
 }
 
+async function loadTransactions() {
+  const res = await fetch('/api/transactions');
+  if (!res.ok) throw new Error(await res.text());
+  transactions.length = 0;
+  rowsEl.textContent = '';
+  for (const t of await res.json()) addRow(t);
+  addRow(newBlank());
+}
+
 async function load() {
   try {
-    const [catRes, res] = await Promise.all([fetch('/api/categories'), fetch('/api/transactions')]);
+    const catRes = await fetch('/api/categories');
     if (!catRes.ok) throw new Error(await catRes.text());
-    if (!res.ok) throw new Error(await res.text());
     categories = await catRes.json();
-    for (const t of await res.json()) addRow(t);
-    addRow(newBlank());
+    await loadTransactions();
     scrollToBottom();
   } catch (e) {
     statusEl.textContent = '読み込みに失敗しました: ' + e.message;
   }
 }
+
+// 分類設定ダイアログ
+const catDialog = document.getElementById('cat-dialog');
+const catList = document.getElementById('cat-list');
+const catError = document.getElementById('cat-error');
+// 編集中の一覧。id は既存の分類のみ持つ
+let catDraft = [];
+
+function addCatRow(c) {
+  const row = document.createElement('div');
+  row.className = 'cat-row';
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.placeholder = '分類名';
+  name.value = c.name;
+  const desc = document.createElement('input');
+  desc.type = 'text';
+  desc.placeholder = '説明';
+  desc.value = c.description;
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'ti ti-trash';
+  del.title = '削除';
+  const delSlot = document.createElement('span');
+  delSlot.className = 'del-slot';
+  const isBlank = c.id === undefined && c.name === '' && c.description === '';
+  let active = !isBlank;
+  if (active) delSlot.appendChild(del);
+  row.append(name, desc, delSlot);
+  catList.appendChild(row);
+  catDraft.push(c);
+
+  row.addEventListener('input', () => {
+    c.name = name.value;
+    c.description = desc.value;
+    if (!active) {
+      active = true;
+      delSlot.appendChild(del);
+      addCatRow({ name: '', description: '' });
+    }
+  });
+  del.addEventListener('click', () => {
+    row.remove();
+    catDraft.splice(catDraft.indexOf(c), 1);
+  });
+}
+
+function openCatDialog() {
+  catList.textContent = '';
+  catError.textContent = '';
+  catDraft = [];
+  for (const c of categories) addCatRow({ id: c.id, name: c.name, description: c.description });
+  addCatRow({ name: '', description: '' });
+  catDialog.showModal();
+}
+
+async function saveCategories() {
+  const body = catDraft
+    .filter((c) => c.name.trim() !== '')
+    .map((c) => (c.id === undefined ? { name: c.name.trim(), description: c.description } : { id: c.id, name: c.name.trim(), description: c.description }));
+  try {
+    const res = await fetch('/api/categories', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    categories = await res.json();
+  } catch (e) {
+    catError.textContent = '保存に失敗しました: ' + e.message;
+    return;
+  }
+  catDialog.close();
+  try {
+    await loadTransactions();
+    statusEl.textContent = '';
+  } catch (e) {
+    statusEl.textContent = '読み込みに失敗しました: ' + e.message;
+  }
+}
+
+document.getElementById('cat-settings').addEventListener('click', openCatDialog);
+document.getElementById('cat-cancel').addEventListener('click', () => catDialog.close());
+document.getElementById('cat-ok').addEventListener('click', saveCategories);
 
 load();

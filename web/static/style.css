@@ -199,3 +199,67 @@ th.num {
 th + th, td + td {
   border-left: 1px solid #ddd;
 }
+
+/* 分類設定 */
+.hdr-btn {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 1rem;
+  color: #555;
+  padding: 0 0.2rem;
+  vertical-align: middle;
+}
+#cat-dialog {
+  width: 36rem;
+  max-width: 90vw;
+}
+#cat-dialog h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+#cat-list {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.cat-row {
+  display: flex;
+  gap: 0.3rem;
+  margin-bottom: 0.3rem;
+}
+.cat-row input {
+  box-sizing: border-box;
+  padding: 0.4rem;
+  font: inherit;
+  min-width: 0;
+}
+.cat-row input:first-child {
+  flex: 1;
+}
+.cat-row input:nth-child(2) {
+  flex: 2;
+}
+.cat-row .del-slot {
+  width: 2rem;
+  text-align: center;
+}
+.cat-row .del-slot button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 1rem;
+  color: #a33;
+  padding: 0.4rem;
+}
+.dlg-error {
+  color: #b00;
+  font-size: 0.9rem;
+  margin: 0.5rem 0 0;
+  white-space: pre-wrap;
+}
+.dlg-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}

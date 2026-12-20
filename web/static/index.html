@@ -19,7 +19,7 @@
       </colgroup>
       <thead>
         <tr>
-          <th>日付</th><th>取引先</th><th>用途</th><th>分類</th><th class="num">単価</th><th class="num">消費税</th><th class="num">件数</th><th class="num">総額</th><th>備考</th><th></th>
+          <th>日付</th><th>取引先</th><th>用途</th><th>分類 <button type="button" id="cat-settings" class="hdr-btn ti ti-tool" title="分類の設定"></button></th><th class="num">単価</th><th class="num">消費税</th><th class="num">件数</th><th class="num">総額</th><th>備考</th><th></th>
         </tr>
       </thead>
       <tbody id="rows">
@@ -27,6 +27,15 @@
     </table>
     <div class="footer"></div>
   </div>
+  <dialog id="cat-dialog">
+    <h2>分類の設定</h2>
+    <div id="cat-list"></div>
+    <p id="cat-error" class="dlg-error"></p>
+    <div class="dlg-buttons">
+      <button type="button" id="cat-cancel">キャンセル</button>
+      <button type="button" id="cat-ok">決定</button>
+    </div>
+  </dialog>
   <script src="app.js"></script>
 </body>
 </html>
