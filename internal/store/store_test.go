@@ -134,3 +134,33 @@ func TestOpenAddsTaxRateColumn(t *testing.T) {
 		t.Fatalf("更新内容が違う: %+v", list)
 	}
 }
+
+func TestDeleteTransaction(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	a, err := AddTransaction(db, Transaction{Payee: "A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := AddTransaction(db, Transaction{Payee: "B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteTransaction(db, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteTransaction(db, a.ID); err != ErrNotFound {
+		t.Fatalf("削除済みIDで ErrNotFound にならない: %v", err)
+	}
+	list, err := ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].ID != b.ID {
+		t.Fatalf("一覧が違う: %+v", list)
+	}
+}

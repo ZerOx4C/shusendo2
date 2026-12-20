@@ -32,6 +32,7 @@ func New(db *sql.DB) (http.Handler, error) {
 	mux.HandleFunc("GET /api/transactions", a.listTransactions)
 	mux.HandleFunc("POST /api/transactions", a.addTransaction)
 	mux.HandleFunc("PUT /api/transactions/{id}", a.updateTransaction)
+	mux.HandleFunc("DELETE /api/transactions/{id}", a.deleteTransaction)
 	mux.Handle("/", http.FileServerFS(sub))
 	return mux, nil
 }
@@ -86,6 +87,24 @@ func (a *api) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
+}
+
+// deleteTransaction は取引を削除する。
+func (a *api) deleteTransaction(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "IDが不正", http.StatusBadRequest)
+		return
+	}
+	if err := store.DeleteTransaction(a.db, id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -143,3 +143,19 @@ func UpdateTransaction(db *sql.DB, t Transaction) error {
 	}
 	return nil
 }
+
+// DeleteTransaction は id の取引を削除する。無ければ ErrNotFound を返す。
+func DeleteTransaction(db *sql.DB, id int64) error {
+	res, err := db.Exec(`DELETE FROM transactions WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

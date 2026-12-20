@@ -93,6 +93,30 @@ func TestTransactionsAPI(t *testing.T) {
 	}
 }
 
+func TestDeleteTransactionAPI(t *testing.T) {
+	h := newTestHandler(t)
+	rec := do(h, "POST", "/api/transactions", "")
+	var added store.Transaction
+	if err := json.Unmarshal(rec.Body.Bytes(), &added); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/transactions/" + jsonID(added.ID)
+	rec = do(h, "DELETE", path, "")
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("削除できない: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(h, "GET", "/api/transactions", "")
+	if strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("削除後の一覧が違う: %s", rec.Body.String())
+	}
+	if rec := do(h, "DELETE", path, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("存在しないIDで404にならない: %d", rec.Code)
+	}
+	if rec := do(h, "DELETE", "/api/transactions/abc", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("不正なIDで400にならない: %d", rec.Code)
+	}
+}
+
 func jsonID(id int64) string {
 	b, _ := json.Marshal(id)
 	return string(b)
