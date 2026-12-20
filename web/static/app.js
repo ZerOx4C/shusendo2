@@ -10,6 +10,7 @@ const fields = [
   { key: 'date', type: 'date' },
   { key: 'payee', type: 'text' },
   { key: 'purpose', type: 'text' },
+  { key: 'category', type: 'category' },
   { key: 'unitPrice', type: 'number', fmt: (n) => '¥' + n.toLocaleString('en-US') },
   { key: 'taxRate', type: 'number', fmt: (n) => n + '%' }, // 消費税率(%)。総額の計算には使わない
   { key: 'quantity', type: 'number', fmt: (n) => 'x ' + n },
@@ -32,6 +33,133 @@ function addSuggestion(key, value) {
   const opt = document.createElement('option');
   opt.value = v;
   document.getElementById('list-' + key).appendChild(opt);
+}
+
+// 分類の一覧(GET /api/categories)。起動時に読み込む
+let categories = [];
+// 画面が持つ取引(空行を含む)。分類の自動割り当てで同じ用途の取引を探すのに使う
+const transactions = [];
+
+function isValidCategory(name) {
+  return categories.some((c) => c.name === name);
+}
+
+// ほかの取引のうち同じ用途のもので最も多く使われている分類を返す。無ければ ''
+function guessCategory(t) {
+  const p = t.purpose.trim();
+  if (p === '') return '';
+  const counts = new Map();
+  for (const o of transactions) {
+    if (o === t || o.category === '' || o.purpose.trim() !== p) continue;
+    counts.set(o.category, (counts.get(o.category) || 0) + 1);
+  }
+  let best = '';
+  let max = 0;
+  for (const [c, n] of counts) {
+    if (n > max) { best = c; max = n; }
+  }
+  return best;
+}
+
+// 分類セルを作る。自由入力にせず、フォーカスでポップアップメニューを開いて選ばせる。
+// 選んで値が変わったら onPick を呼ぶ。表示を更新する関数を返す
+function buildCategoryCell(td, t, onPick) {
+  td.className = 'category';
+  const cell = document.createElement('div');
+  cell.className = 'cat-cell';
+  cell.tabIndex = 0;
+  const nameEl = document.createElement('span');
+  nameEl.className = 'cat-name';
+  const warn = document.createElement('i');
+  warn.className = 'ti ti-alert-circle cat-warn';
+  warn.title = '無効な分類です(分類の一覧にありません)';
+  cell.append(nameEl, warn);
+  td.appendChild(cell);
+
+  const render = () => {
+    nameEl.textContent = t.category;
+    warn.hidden = t.category === '' || isValidCategory(t.category);
+  };
+
+  // メニューはセル(td)の中に絶対配置で置くので、表と一緒にスクロールする
+  let menu = null;
+  let items = [];
+  let active = -1;
+
+  const setActive = (i) => {
+    if (active >= 0 && items[active]) items[active].el.classList.remove('active');
+    active = i;
+    if (active >= 0 && items[active]) {
+      items[active].el.classList.add('active');
+      items[active].el.scrollIntoView({ block: 'nearest' });
+    }
+  };
+
+  const close = () => {
+    if (!menu) return;
+    menu.remove();
+    menu = null;
+    items = [];
+    active = -1;
+  };
+
+  const pick = (name) => {
+    close();
+    if (t.category === name) return;
+    t.category = name;
+    render();
+    onPick();
+  };
+
+  const open = () => {
+    if (menu) return;
+    menu = document.createElement('div');
+    menu.className = 'cat-menu';
+    // 先頭は分類を外すための項目
+    const opts = [{ name: '', label: '(なし)', description: '' }, ...categories];
+    items = opts.map((c, i) => {
+      const el = document.createElement('div');
+      el.className = 'cat-item';
+      const n = document.createElement('span');
+      n.className = 'cat-item-name';
+      n.textContent = c.label || c.name;
+      el.appendChild(n);
+      if (c.description) {
+        const d = document.createElement('span');
+        d.className = 'cat-item-desc';
+        d.textContent = c.description;
+        el.appendChild(d);
+      }
+      // フォーカスをセルに残したまま選ばせる
+      el.addEventListener('mousedown', (e) => e.preventDefault());
+      el.addEventListener('click', () => pick(c.name));
+      menu.appendChild(el);
+      return { el, name: c.name };
+    });
+    td.appendChild(menu);
+    setActive(Math.max(0, items.findIndex((x) => x.name === t.category)));
+  };
+
+  cell.addEventListener('focus', open);
+  cell.addEventListener('blur', close);
+  cell.addEventListener('click', open);
+  cell.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (menu) { e.preventDefault(); close(); }
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!menu) { open(); return; }
+      const d = e.key === 'ArrowDown' ? 1 : -1;
+      setActive((active + d + items.length) % items.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!menu) { open(); return; }
+      if (active >= 0) pick(items[active].name);
+    }
+  });
+
+  render();
+  return render;
 }
 
 // 日付入力を YYYY-MM-DD に直す。解釈できない・実在しない場合は null
@@ -60,17 +188,19 @@ function formatTotal(t) {
 }
 
 function newBlank() {
-  return { date: '', payee: '', purpose: '', unitPrice: 0, taxRate: 0, quantity: 0, note: '' };
+  return { date: '', payee: '', purpose: '', category: '', unitPrice: 0, taxRate: 0, quantity: 0, note: '' };
 }
 
 function isEmpty(t) {
-  return t.date === '' && t.payee === '' && t.purpose === '' && t.note === '' &&
+  return t.date === '' && t.payee === '' && t.purpose === '' && t.category === '' && t.note === '' &&
     t.unitPrice === 0 && t.taxRate === 0 && t.quantity === 0;
 }
 
 // 行を追加する。t.id が無ければ入力前の空行で、入力を始めた時点でサーバーに作成する
 function addRow(t) {
   if (t.taxRate === undefined) t.taxRate = 0;
+  if (t.category === undefined) t.category = '';
+  transactions.push(t);
   const tr = document.createElement('tr');
   let creating = t.id === undefined ? null : Promise.resolve();
   const delTd = document.createElement('td');
@@ -116,6 +246,8 @@ function addRow(t) {
         if (!res.ok) throw new Error(await res.text());
       }
       tr.remove();
+      const i = transactions.indexOf(t);
+      if (i >= 0) transactions.splice(i, 1);
       showStatus('');
     } catch (e) {
       showStatus('削除に失敗しました: ' + e.message);
@@ -150,11 +282,22 @@ function addRow(t) {
     }
   };
 
+  // 分類セルの表示を更新する(分類セルを作った時点で差し替える)
+  let renderCategory = () => {};
+
   for (const f of fields) {
     if (f.key === 'note') {
       tr.appendChild(totalTd);
     }
     const td = document.createElement('td');
+    if (f.type === 'category') {
+      renderCategory = buildCategoryCell(td, t, () => {
+        activate();
+        save();
+      });
+      tr.appendChild(td);
+      continue;
+    }
     if (f.type === 'date') {
       td.className = 'date';
       const input = document.createElement('input');
@@ -244,6 +387,16 @@ function addRow(t) {
       }
       updateTotal();
     });
+    if (f.key === 'purpose') {
+      // 分類が空なら、同じ用途のほかの取引で最も多い分類を割り当てる(直後の save で保存される)
+      input.addEventListener('change', () => {
+        if (t.category !== '') return;
+        const c = guessCategory(t);
+        if (c === '') return;
+        t.category = c;
+        renderCategory();
+      });
+    }
     input.addEventListener('change', save);
     td.appendChild(input);
     tr.appendChild(td);
@@ -259,8 +412,10 @@ function scrollToBottom() {
 
 async function load() {
   try {
-    const res = await fetch('/api/transactions');
+    const [catRes, res] = await Promise.all([fetch('/api/categories'), fetch('/api/transactions')]);
+    if (!catRes.ok) throw new Error(await catRes.text());
     if (!res.ok) throw new Error(await res.text());
+    categories = await catRes.json();
     for (const t of await res.json()) addRow(t);
     addRow(newBlank());
     scrollToBottom();

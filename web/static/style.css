@@ -39,7 +39,7 @@ table {
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
-  min-width: 52rem;
+  min-width: 60rem;
   /* 列幅は colgroup で指定した固定幅を守り、残りを他の列で分け合う */
   table-layout: fixed;
   font-size: small;
@@ -130,6 +130,67 @@ td.total {
 }
 th {
   text-align: left;
+}
+/* 分類セル: 入力欄ではなく、フォーカスでメニューを開く */
+td.category {
+  position: relative;
+}
+.cat-cell {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: calc(1.2em + 1.2rem);
+  padding: 0.6rem 0.5rem;
+  cursor: pointer;
+}
+.cat-cell:focus {
+  outline: 2px solid #48f;
+  outline-offset: -2px;
+}
+.cat-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* 定義に無い分類の警告アイコン */
+.cat-warn {
+  flex-shrink: 0;
+  font-size: 1rem;
+  color: #d80;
+}
+.cat-warn[hidden] {
+  display: none;
+}
+/* 分類のポップアップメニュー。セルの直下に出し、表と一緒にスクロールする */
+.cat-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  max-width: 20rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #bbb;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+.cat-item {
+  padding: 0.4rem 0.5rem;
+  cursor: pointer;
+}
+.cat-item.active {
+  background: #e3edff;
+}
+/* 分類の説明は名前の下に薄い文字で出す */
+.cat-item-desc {
+  display: block;
+  color: #888;
+  font-size: 0.9em;
 }
 th.num {
   text-align: right;
