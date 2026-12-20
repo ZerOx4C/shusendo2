@@ -40,6 +40,8 @@ table {
   border-spacing: 0;
   width: 100%;
   min-width: 52rem;
+  /* 列幅は colgroup で指定した固定幅を守り、残りを他の列で分け合う */
+  table-layout: fixed;
   font-size: small;
 }
 th {
@@ -55,6 +57,13 @@ td {
 tbody tr:nth-child(even) {
   background: #f5f5f5;
 }
+/* 日付: YYYY-MM-DD + カレンダーボタン + 入力欄 padding */
+col.col-date { width: calc(10ch + 3rem); }
+/* 単価・総額: カンマ込み8桁(10文字) + padding + スピンボタン */
+col.col-money { width: calc(10ch + 2.5rem); }
+/* 件数: 3桁 + padding + スピンボタン */
+col.col-count { width: calc(3ch + 2.5rem); }
+col.col-del { width: 2.5rem; }
 td.del {
   width: 2.5rem;
   text-align: center;
