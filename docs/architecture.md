@@ -101,3 +101,7 @@
 ## アイコン(Tabler Icons)
 
 `@tabler/icons-webfont` を `web/static/vendor/tabler-icons/` に同梱し、`index.html` で `tabler-icons.min.css` を読み込んでいる(CDNは使わない)。`<i class="ti ti-plus"></i>` のように書くと表示される。アイコン名は https://tabler.io/icons を参照。更新するときは新しい版の `dist/tabler-icons.min.css` とCSSが参照する `dist/fonts/*.woff2` を置き換え、`VERSION` を更新する。`.woff2` のMIME型は、Dockerイメージ内で判別できないことがあるため `internal/handler` の `init` で登録している。
+
+### ボタンとポップアップの見た目
+
+`style.css` の `button` が枠付きボタンの基本(灰色の枠・角丸、hover で濃い灰色)。主操作は `.primary`(青)。表・ヘッダー・分類行のアイコンだけのボタンは枠無しで、hover で薄い背景を付ける(削除ボタンは `#b00020` 系で hover が薄い赤)。分類設定ダイアログは角丸で半透明の背景、分類のメニューは角丸・影付き。フォーカスの線は `2px solid #2a6fdb`。
