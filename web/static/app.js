@@ -142,6 +142,7 @@ function addRow(t) {
       const input = document.createElement('input');
       input.type = 'text';
       input.value = t.date;
+      input.addEventListener('focus', () => input.select());
       const picker = document.createElement('input');
       picker.type = 'date';
       picker.className = 'picker';
@@ -190,6 +191,25 @@ function addRow(t) {
       input.addEventListener('blur', show);
     } else {
       input.value = t[f.key];
+    }
+    if (!isNum) {
+      input.addEventListener('focus', () => input.select());
+    }
+    if (f.key === 'quantity') {
+      let dirty = false;
+      input.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        const n = Math.max(0, t.quantity + (e.key === 'ArrowUp' ? 1 : -1));
+        input.value = n === 0 ? '' : String(n);
+        input.dispatchEvent(new Event('input'));
+        dirty = true;
+        input.select();
+      });
+      input.addEventListener('change', () => { dirty = false; });
+      input.addEventListener('blur', () => {
+        if (dirty) { dirty = false; save(); }
+      });
     }
     input.addEventListener('input', () => {
       if (isNum) {
