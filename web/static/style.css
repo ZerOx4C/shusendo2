@@ -517,3 +517,8 @@ th.weight {
 td.weight .cat-cell {
   justify-content: center;
 }
+/* 中身(1.4rem のアイコン)が行を高くしないよう、縦の余白は min-height に任せる */
+td.weight .cat-cell {
+  padding-top: 0;
+  padding-bottom: 0;
+}
