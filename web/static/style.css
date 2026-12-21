@@ -274,7 +274,7 @@ td.category {
   padding: 0.3rem;
   /* 分類名と説明の列を項目どうしでそろえる */
   display: grid;
-  grid-template-columns: max-content max-content;
+  grid-template-columns: max-content 1fr;
   align-content: start;
   background: #fff;
   border: 1px solid #999;
