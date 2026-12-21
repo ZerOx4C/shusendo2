@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -52,7 +53,7 @@ func TestTransactions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := Transaction{ID: b.ID, Date: "2026-12-02", Payee: "店", Purpose: "食費", UnitPrice: 120, TaxRate: 10, Quantity: 3, Note: "メモ", Category: "食費"}
+	want := Transaction{ID: b.ID, Date: "2026-12-02", Payee: "店", Purpose: "食費", UnitPrice: 120, TaxRate: 10, Quantity: 3, Note: "メモ", Category: "食費", Payer: []Share{}, Burden: household()}
 	if err := UpdateTransaction(db, want); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestTransactions(t *testing.T) {
 	if list[0].ID != a.ID || list[1].ID != b.ID || list[2].ID != empty.ID {
 		t.Fatalf("並び順が違う: %+v", list)
 	}
-	if list[1] != want {
+	if !reflect.DeepEqual(list[1], want) {
 		t.Fatalf("更新内容が違う: %+v", list[1])
 	}
 	if list[0].TaxRate != 0 || list[2].TaxRate != 0 {
@@ -118,8 +119,8 @@ func TestOpenAddsTaxRateColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Transaction{ID: 1, Date: "2026-12-01", Payee: "店", Purpose: "食費", UnitPrice: 100, TaxRate: 0, Quantity: 2, Note: "メモ"}
-	if len(list) != 1 || list[0] != want {
+	want := Transaction{ID: 1, Date: "2026-12-01", Payee: "店", Purpose: "食費", UnitPrice: 100, TaxRate: 0, Quantity: 2, Note: "メモ", Payer: []Share{}, Burden: household()}
+	if len(list) != 1 || !reflect.DeepEqual(list[0], want) {
 		t.Fatalf("既存の行が違う: %+v", list)
 	}
 
@@ -132,7 +133,7 @@ func TestOpenAddsTaxRateColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0] != want {
+	if len(list) != 1 || !reflect.DeepEqual(list[0], want) {
 		t.Fatalf("更新内容が違う: %+v", list)
 	}
 }
@@ -200,8 +201,8 @@ func TestOpenAddsCategoryColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Transaction{ID: 1, Date: "2026-12-01", Payee: "店", Purpose: "食費", UnitPrice: 100, TaxRate: 8, Quantity: 2, Note: "メモ"}
-	if len(list) != 1 || list[0] != want {
+	want := Transaction{ID: 1, Date: "2026-12-01", Payee: "店", Purpose: "食費", UnitPrice: 100, TaxRate: 8, Quantity: 2, Note: "メモ", Payer: []Share{}, Burden: household()}
+	if len(list) != 1 || !reflect.DeepEqual(list[0], want) {
 		t.Fatalf("既存の行が違う: %+v", list)
 	}
 
@@ -213,7 +214,7 @@ func TestOpenAddsCategoryColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0] != want {
+	if len(list) != 1 || !reflect.DeepEqual(list[0], want) {
 		t.Fatalf("更新内容が違う: %+v", list)
 	}
 	if _, err := ListCategories(db); err != nil {
@@ -461,5 +462,70 @@ func TestReplaceMembers(t *testing.T) {
 	list, err = ReplaceMembers(db, []Member{})
 	if err != nil || len(list) != 0 {
 		t.Fatalf("全削除できない: %+v %v", list, err)
+	}
+}
+
+// household は負担の既定値(家計のみ)を返す。
+func household() []Share {
+	return []Share{{MemberID: HouseholdID, Weight: 1}}
+}
+
+// 立替・負担を保存・取得でき、不正な値は InvalidTransactionError になる。
+func TestTransactionShares(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	// 省略すれば立替は空、負担は家計のみ
+	added, err := AddTransaction(db, Transaction{Quantity: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(added.Payer, []Share{}) || !reflect.DeepEqual(added.Burden, household()) {
+		t.Fatalf("既定値が違う: %+v", added)
+	}
+
+	// 存在しないメンバー(削除済みを想定)のIDでも保存・読み込みできる
+	added.Payer = []Share{{MemberID: 1, Weight: 2}, {MemberID: 99, Weight: 1}}
+	added.Burden = []Share{{MemberID: HouseholdID, Weight: 1}, {MemberID: 2, Weight: 3}}
+	if err := UpdateTransaction(db, added); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || !reflect.DeepEqual(list[0], added) {
+		t.Fatalf("保存内容が違う: %+v", list)
+	}
+
+	invalid := []Transaction{
+		{Payer: []Share{{MemberID: 1, Weight: 0}}},
+		{Payer: []Share{{MemberID: 1, Weight: -1}}},
+		{Payer: []Share{{MemberID: 1, Weight: 1}, {MemberID: 1, Weight: 2}}},
+		{Payer: []Share{{MemberID: HouseholdID, Weight: 1}}},
+		{Payer: []Share{{MemberID: -1, Weight: 1}}},
+		{Burden: []Share{}},
+		{Burden: []Share{{MemberID: HouseholdID, Weight: 1}, {MemberID: HouseholdID, Weight: 1}}},
+		{Burden: []Share{{MemberID: 2, Weight: 0}}},
+	}
+	for _, tr := range invalid {
+		var e *InvalidTransactionError
+		if _, err := AddTransaction(db, tr); !errors.As(err, &e) {
+			t.Fatalf("追加で InvalidTransactionError にならない: %+v %v", tr, err)
+		}
+		tr.ID = added.ID
+		if err := UpdateTransaction(db, tr); !errors.As(err, &e) {
+			t.Fatalf("更新で InvalidTransactionError にならない: %+v %v", tr, err)
+		}
+	}
+	list, err = ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || !reflect.DeepEqual(list[0], added) {
+		t.Fatalf("不正な値で内容が変わった: %+v", list)
 	}
 }

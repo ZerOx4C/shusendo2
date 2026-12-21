@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -76,8 +77,8 @@ func TestTransactionsAPI(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	want := store.Transaction{ID: added.ID, Date: "2026-12-20", Payee: "店", Purpose: "食費", UnitPrice: 150, TaxRate: 10, Quantity: 2, Note: "メモ", Category: "食費"}
-	if len(list) != 1 || list[0] != want {
+	want := store.Transaction{ID: added.ID, Date: "2026-12-20", Payee: "店", Purpose: "食費", UnitPrice: 150, TaxRate: 10, Quantity: 2, Note: "メモ", Category: "食費", Payer: []store.Share{}, Burden: []store.Share{{MemberID: store.HouseholdID, Weight: 1}}}
+	if len(list) != 1 || !reflect.DeepEqual(list[0], want) {
 		t.Fatalf("一覧が違う: %+v", list)
 	}
 
@@ -90,6 +91,70 @@ func TestTransactionsAPI(t *testing.T) {
 	}
 	if rec := do(h, "PUT", path, "{"); rec.Code != http.StatusBadRequest {
 		t.Fatalf("不正なJSONで400にならない: %d", rec.Code)
+	}
+}
+
+func TestTransactionSharesAPI(t *testing.T) {
+	h := newTestHandler(t)
+
+	// 本文なしの追加は立替が空、負担が家計(memberId 0)
+	rec := do(h, "POST", "/api/transactions", "")
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"payer":[],"burden":[{"memberId":0,"weight":1}]`) {
+		t.Fatalf("既定値が違う: %d %s", rec.Code, rec.Body.String())
+	}
+	var added store.Transaction
+	if err := json.Unmarshal(rec.Body.Bytes(), &added); err != nil {
+		t.Fatal(err)
+	}
+
+	// 追加時に指定できる
+	rec = do(h, "POST", "/api/transactions", `{"quantity":1,"payer":[{"memberId":1,"weight":1}],"burden":[{"memberId":1,"weight":2},{"memberId":2,"weight":1}]}`)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"payer":[{"memberId":1,"weight":1}],"burden":[{"memberId":1,"weight":2},{"memberId":2,"weight":1}]`) {
+		t.Fatalf("指定して追加できない: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 更新して一覧で取得できる
+	path := "/api/transactions/" + jsonID(added.ID)
+	rec = do(h, "PUT", path, `{"quantity":1,"payer":[{"memberId":1,"weight":2},{"memberId":2,"weight":1}],"burden":[{"memberId":0,"weight":1}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("更新できない: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(h, "GET", "/api/transactions", "")
+	var list []store.Transaction
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	wantPayer := []store.Share{{MemberID: 1, Weight: 2}, {MemberID: 2, Weight: 1}}
+	if len(list) != 2 || !reflect.DeepEqual(list[0].Payer, wantPayer) {
+		t.Fatalf("一覧が違う: %+v", list)
+	}
+
+	// 不正な値は400
+	invalid := []string{
+		`{"payer":[{"memberId":1,"weight":0}]}`,
+		`{"payer":[{"memberId":1,"weight":-2}]}`,
+		`{"payer":[{"memberId":1,"weight":1},{"memberId":1,"weight":1}]}`,
+		`{"payer":[{"memberId":0,"weight":1}]}`,
+		`{"burden":[]}`,
+		`{"burden":[{"memberId":0,"weight":1},{"memberId":0,"weight":3}]}`,
+		`{"burden":[{"memberId":-1,"weight":1}]}`,
+		`{"burden":[{"memberId":1,"weight":"1"}]}`,
+	}
+	for _, body := range invalid {
+		if rec := do(h, "POST", "/api/transactions", body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("追加で400にならない: %s %d", body, rec.Code)
+		}
+		if rec := do(h, "PUT", path, body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("更新で400にならない: %s %d", body, rec.Code)
+		}
+	}
+	rec = do(h, "GET", "/api/transactions", "")
+	list = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || !reflect.DeepEqual(list[0].Payer, wantPayer) {
+		t.Fatalf("不正な値で内容が変わった: %+v", list)
 	}
 }
 

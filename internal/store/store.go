@@ -3,6 +3,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -29,7 +30,9 @@ CREATE TABLE IF NOT EXISTS transactions (
 	tax_rate   INTEGER NOT NULL DEFAULT 0,
 	quantity   INTEGER NOT NULL DEFAULT 1,
 	note       TEXT    NOT NULL DEFAULT '',
-	category   TEXT    NOT NULL DEFAULT ''
+	category   TEXT    NOT NULL DEFAULT '',
+	payer      TEXT    NOT NULL DEFAULT '` + defaultPayerJSON + `',
+	burden     TEXT    NOT NULL DEFAULT '` + defaultBurdenJSON + `'
 );
 CREATE TABLE IF NOT EXISTS categories (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -52,15 +55,95 @@ CREATE TABLE IF NOT EXISTS pins (
 
 // Transaction は取引1件。日付は "YYYY-MM-DD" 形式の文字列(未入力なら空)。
 type Transaction struct {
-	ID        int64  `json:"id"`
-	Date      string `json:"date"`
-	Payee     string `json:"payee"`
-	Purpose   string `json:"purpose"`
-	UnitPrice int64  `json:"unitPrice"`
-	TaxRate   int64  `json:"taxRate"` // 消費税率(%)。総額の計算には使わない
-	Quantity  int64  `json:"quantity"`
-	Note      string `json:"note"`
-	Category  string `json:"category"` // 分類の名前(未設定なら空)
+	ID        int64   `json:"id"`
+	Date      string  `json:"date"`
+	Payee     string  `json:"payee"`
+	Purpose   string  `json:"purpose"`
+	UnitPrice int64   `json:"unitPrice"`
+	TaxRate   int64   `json:"taxRate"` // 消費税率(%)。総額の計算には使わない
+	Quantity  int64   `json:"quantity"`
+	Note      string  `json:"note"`
+	Category  string  `json:"category"` // 分類の名前(未設定なら空)
+	Payer     []Share `json:"payer"`    // 立替。未設定は空の配列
+	Burden    []Share `json:"burden"`   // 負担。既定は家計のみ
+}
+
+// HouseholdID は負担で「家計」を表す memberId。メンバーのIDは1から採番されるため重ならない。
+const HouseholdID = 0
+
+// Share は立替・負担の1件。按分は同じ配列内の重みの割合で求める(合計は自由)。
+type Share struct {
+	MemberID int64 `json:"memberId"`
+	Weight   int64 `json:"weight"`
+}
+
+// 立替・負担の列の既定値(JSON文字列)。古いDBに列を足すときも既存の行にこの値が入る。
+const (
+	defaultPayerJSON  = `[]`
+	defaultBurdenJSON = `[{"memberId":0,"weight":1}]`
+)
+
+// InvalidTransactionError は取引の内容が不正なことを表す。
+type InvalidTransactionError struct {
+	Reason string
+}
+
+func (e *InvalidTransactionError) Error() string {
+	return "取引が不正: " + e.Reason
+}
+
+// normalizeShares は立替・負担を検証し、省略(nil)を既定値にする。
+// 立替は省略・空の配列とも未設定(空の配列)、負担は省略なら家計のみ。
+// 重みが0以下、同じメンバーの重複、負のID、立替の家計、空の負担は InvalidTransactionError を返す。
+// メンバーが存在するかは確かめない(削除済みメンバーのIDが残った取引も保存し直せるように)。
+func normalizeShares(t *Transaction) error {
+	if t.Payer == nil {
+		t.Payer = []Share{}
+	}
+	if t.Burden == nil {
+		t.Burden = []Share{{MemberID: HouseholdID, Weight: 1}}
+	}
+	if len(t.Burden) == 0 {
+		return &InvalidTransactionError{Reason: "負担が空"}
+	}
+	if err := checkShares("立替", t.Payer, false); err != nil {
+		return err
+	}
+	return checkShares("負担", t.Burden, true)
+}
+
+func checkShares(label string, list []Share, allowHousehold bool) error {
+	seen := map[int64]bool{}
+	for _, s := range list {
+		if s.MemberID < 0 || (!allowHousehold && s.MemberID == HouseholdID) {
+			return &InvalidTransactionError{Reason: fmt.Sprintf("%sのメンバーIDが不正: %d", label, s.MemberID)}
+		}
+		if s.Weight <= 0 {
+			return &InvalidTransactionError{Reason: fmt.Sprintf("%sの重みが0以下: %d", label, s.Weight)}
+		}
+		if seen[s.MemberID] {
+			return &InvalidTransactionError{Reason: fmt.Sprintf("%sのメンバーが重複している: %d", label, s.MemberID)}
+		}
+		seen[s.MemberID] = true
+	}
+	return nil
+}
+
+// ValidateTransaction は t の立替・負担を検証し、省略された値を既定値で埋める。
+func ValidateTransaction(t *Transaction) error {
+	return normalizeShares(t)
+}
+
+func marshalShares(t Transaction) (payer, burden string, err error) {
+	p, err := json.Marshal(t.Payer)
+	if err != nil {
+		return "", "", err
+	}
+	b, err := json.Marshal(t.Burden)
+	if err != nil {
+		return "", "", err
+	}
+	return string(p), string(b), nil
 }
 
 // Open はデータフォルダ内のDBファイルを開き(無ければ作る)、テーブルを用意する。
@@ -93,6 +176,8 @@ func migrate(db *sql.DB) error {
 	columns := []struct{ name, def string }{
 		{"tax_rate", "INTEGER NOT NULL DEFAULT 0"},
 		{"category", "TEXT NOT NULL DEFAULT ''"},
+		{"payer", "TEXT NOT NULL DEFAULT '" + defaultPayerJSON + "'"},
+		{"burden", "TEXT NOT NULL DEFAULT '" + defaultBurdenJSON + "'"},
 	}
 	for _, c := range columns {
 		has, err := hasColumn(db, "transactions", c.name)
@@ -125,7 +210,7 @@ func hasColumn(db *sql.DB, table, column string) (bool, error) {
 // ListTransactions は取引を表示順で返す。
 // 日付の昇順、同じ日付ならIDの昇順。日付が空の行は末尾に置く。
 func ListTransactions(db *sql.DB) ([]Transaction, error) {
-	rows, err := db.Query(`SELECT id, date, payee, purpose, unit_price, tax_rate, quantity, note, category
+	rows, err := db.Query(`SELECT id, date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden
 		FROM transactions ORDER BY date = '', date, id`)
 	if err != nil {
 		return nil, err
@@ -134,8 +219,21 @@ func ListTransactions(db *sql.DB) ([]Transaction, error) {
 	list := []Transaction{}
 	for rows.Next() {
 		var t Transaction
-		if err := rows.Scan(&t.ID, &t.Date, &t.Payee, &t.Purpose, &t.UnitPrice, &t.TaxRate, &t.Quantity, &t.Note, &t.Category); err != nil {
+		var payer, burden string
+		if err := rows.Scan(&t.ID, &t.Date, &t.Payee, &t.Purpose, &t.UnitPrice, &t.TaxRate, &t.Quantity, &t.Note, &t.Category, &payer, &burden); err != nil {
 			return nil, err
+		}
+		if err := json.Unmarshal([]byte(payer), &t.Payer); err != nil {
+			return nil, fmt.Errorf("取引 %d の立替を読めない: %w", t.ID, err)
+		}
+		if err := json.Unmarshal([]byte(burden), &t.Burden); err != nil {
+			return nil, fmt.Errorf("取引 %d の負担を読めない: %w", t.ID, err)
+		}
+		if t.Payer == nil {
+			t.Payer = []Share{}
+		}
+		if t.Burden == nil {
+			t.Burden = []Share{}
 		}
 		list = append(list, t)
 	}
@@ -143,9 +241,17 @@ func ListTransactions(db *sql.DB) ([]Transaction, error) {
 }
 
 // AddTransaction は取引を追加し、採番したIDを入れて返す。t.ID は無視する。
+// 立替・負担は ValidateTransaction と同じく検証し、省略なら既定値にする。
 func AddTransaction(db *sql.DB, t Transaction) (Transaction, error) {
-	res, err := db.Exec(`INSERT INTO transactions (date, payee, purpose, unit_price, tax_rate, quantity, note, category)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category)
+	if err := normalizeShares(&t); err != nil {
+		return Transaction{}, err
+	}
+	payer, burden, err := marshalShares(t)
+	if err != nil {
+		return Transaction{}, err
+	}
+	res, err := db.Exec(`INSERT INTO transactions (date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category, payer, burden)
 	if err != nil {
 		return Transaction{}, err
 	}
@@ -158,10 +264,18 @@ func AddTransaction(db *sql.DB, t Transaction) (Transaction, error) {
 }
 
 // UpdateTransaction は t.ID の取引の全項目を t の内容で置き換える。
+// 立替・負担は ValidateTransaction と同じく検証し、省略なら既定値にする。
 func UpdateTransaction(db *sql.DB, t Transaction) error {
+	if err := normalizeShares(&t); err != nil {
+		return err
+	}
+	payer, burden, err := marshalShares(t)
+	if err != nil {
+		return err
+	}
 	res, err := db.Exec(`UPDATE transactions
-		SET date = ?, payee = ?, purpose = ?, unit_price = ?, tax_rate = ?, quantity = ?, note = ?, category = ?
-		WHERE id = ?`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category, t.ID)
+		SET date = ?, payee = ?, purpose = ?, unit_price = ?, tax_rate = ?, quantity = ?, note = ?, category = ?, payer = ?, burden = ?
+		WHERE id = ?`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category, payer, burden, t.ID)
 	if err != nil {
 		return err
 	}

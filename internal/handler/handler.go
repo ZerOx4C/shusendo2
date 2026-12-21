@@ -64,6 +64,10 @@ func (a *api) addTransaction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := store.ValidateTransaction(&t); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	t, err := store.AddTransaction(a.db, t)
 	if err != nil {
 		serverError(w, err)
@@ -85,6 +89,10 @@ func (a *api) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t.ID = id
+	if err := store.ValidateTransaction(&t); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err := store.UpdateTransaction(a.db, t); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			http.Error(w, err.Error(), http.StatusNotFound)

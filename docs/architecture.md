@@ -29,7 +29,13 @@
 | `POST /api/pins` | 本文の組をピン留めし、新規なら `201`、同じ組が既にあれば `200` でその組を返す。各項目は前後の空白を除いて保存する。すべて空や不正なJSONは `400` |
 | `DELETE /api/pins/{id}` | ピン留めを解除し、本文なしの `204` を返す。IDが不正なら `400`、無いIDは `404` |
 
-取引のJSONは `{"id":1,"date":"2026-12-20","payee":"","purpose":"","unitPrice":0,"taxRate":0,"quantity":1,"note":"","category":""}` の形。`date` は `YYYY-MM-DD`(未入力は空文字)。`taxRate` は消費税率(%、整数)で、記録と表示のみに使う。総額は返さず、画面側で単価×件数で求める(税率は使わない)。`category` は分類の名前(未設定は空文字)。
+取引のJSONは `{"id":1,"date":"2026-12-20","payee":"","purpose":"","unitPrice":0,"taxRate":0,"quantity":1,"note":"","category":"","payer":[],"burden":[{"memberId":0,"weight":1}]}` の形。`date` は `YYYY-MM-DD`(未入力は空文字)。`taxRate` は消費税率(%、整数)で、記録と表示のみに使う。総額は返さず、画面側で単価×件数で求める(税率は使わない)。`category` は分類の名前(未設定は空文字)。
+
+`payer`(立替)と `burden`(負担)は「メンバーの `id` と整数の重み」の組の配列(例: `[{"memberId":1,"weight":2},{"memberId":2,"weight":1}]`)。按分は同じ配列内の重みの割合で求める前提で、合計は自由。1人だけなら1件を重み1で持つ。
+
+- `memberId` が0は「家計」を表す(メンバーの `id` は1から採番されるため重ならない)。家計は負担にだけ使える。
+- 既定値は、立替が未設定(空の配列)、負担が家計のみ(`[{"memberId":0,"weight":1}]`)。`POST`/`PUT` で省略(または `null`)した項目は既定値になる。立替の空の配列は未設定として受け付ける。
+- 重みが0以下、同じ `memberId` の重複、負の `memberId`、立替の家計(`0`)、空の負担の配列は `400` で、何も変えない。メンバーが存在するかは確かめないので、削除済みメンバーの `id` が残っていても読み書きできる。
 
 分類のJSONは `{"id":1,"name":"食費","description":""}` の形。`PUT /api/categories` の本文は分類設定で決定した一覧全体の配列で、並び順がそのまま表示順になる。
 
@@ -48,7 +54,7 @@
 
 ## 3. テーブル
 
-起動時に `CREATE TABLE IF NOT EXISTS` で作る。後から足した列(`tax_rate`、`category`)が古いDBファイルに無ければ、起動時に `ALTER TABLE ... ADD COLUMN` で足す(既存の行は既定値の0・空文字になる)。
+起動時に `CREATE TABLE IF NOT EXISTS` で作る。後から足した列(`tax_rate`、`category`、`payer`、`burden`)が古いDBファイルに無ければ、起動時に `ALTER TABLE ... ADD COLUMN` で足す(既存の行は列の既定値になる。`payer` は未設定、`burden` は家計のみ)。
 
 ### transactions(取引)
 
@@ -63,6 +69,8 @@
 | `quantity` | INTEGER NOT NULL DEFAULT 1 | 件数(下限1。起動時の `migrate` で0以下の取引は1にする) |
 | `note` | TEXT NOT NULL DEFAULT '' | 備考 |
 | `category` | TEXT NOT NULL DEFAULT '' | 分類の名前(`categories.name` の値を文字列で持つ。削除された分類の名前が残ることもある) |
+| `payer` | TEXT NOT NULL DEFAULT '[]' | 立替(取引のJSONの `payer` と同じ形のJSON文字列) |
+| `burden` | TEXT NOT NULL DEFAULT '[{"memberId":0,"weight":1}]' | 負担(取引のJSONの `burden` と同じ形のJSON文字列。既定は家計のみ) |
 
 総額は単価×件数で求めるため保存しない。
 
