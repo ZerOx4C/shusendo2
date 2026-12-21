@@ -1151,3 +1151,116 @@ document.getElementById('mem-cancel').addEventListener('click', () => memDialog.
 document.getElementById('mem-ok').addEventListener('click', saveMembers);
 
 load();
+
+// TSVインポート
+const importDialog = document.getElementById('import-dialog');
+const importText = document.getElementById('import-text');
+const importError = document.getElementById('import-error');
+
+// TSVを取引の配列に直す。失敗なら { errors } を返す
+function parseImport(text) {
+  const errors = [];
+  const list = [];
+  if (members.length < 2) return { errors: ['メンバーが2人未満です(メンバーの設定で2人以上登録してください)'] };
+  const [m1, m2] = [members[0].id, members[1].id];
+  const lines = text.split('\n');
+  lines.forEach((raw, i) => {
+    const line = raw.replace(/\r$/, '');
+    if (line.trim() === '') return;
+    const c = line.split('\t');
+    const col = (n) => (c[n] === undefined ? '' : c[n]).trim();
+    const fail = (msg) => errors.push((i + 1) + '行目: ' + msg);
+    let ok = true;
+    const bad = (msg) => { ok = false; fail(msg); };
+
+    let date = '';
+    if (col(0) !== '') {
+      date = parseDate(col(0));
+      if (date === null) { date = ''; bad('日付を解釈できません: ' + col(0)); }
+    }
+    const category = col(3);
+    if (category !== '' && !categories.some((x) => x.name === category)) bad('未定義の分類です: ' + category);
+    const intOf = (s) => {
+      const v = s.replace(/[¥,]/g, '');
+      return /^-?\d+$/.test(v) ? Number(v) : null;
+    };
+    let unitPrice = 0;
+    if (col(4) !== '') {
+      unitPrice = intOf(col(4));
+      if (unitPrice === null) { unitPrice = 0; bad('単価を解釈できません: ' + col(4)); }
+    }
+    let quantity = 1;
+    if (col(5) !== '') {
+      quantity = intOf(col(5));
+      if (quantity === null) { quantity = 1; bad('件数を解釈できません: ' + col(5)); }
+    }
+    const ratio = (n, label) => {
+      const s = col(n);
+      if (s === '') return 0;
+      if (!/^-?\d+$/.test(s)) { bad(label + 'を解釈できません: ' + s); return 0; }
+      return Number(s);
+    };
+    const payer = [];
+    const p1 = ratio(7, 'メンバー1立替比率');
+    const p2 = ratio(8, 'メンバー2立替比率');
+    if (p1 !== 0) payer.push({ memberId: m1, weight: p1 });
+    if (p2 !== 0) payer.push({ memberId: m2, weight: p2 });
+    const burden = [];
+    const b0 = ratio(9, '家計負担比率');
+    const b1 = ratio(10, 'メンバー1負担比率');
+    const b2 = ratio(11, 'メンバー2負担比率');
+    if (b0 !== 0) burden.push({ memberId: 0, weight: b0 });
+    if (b1 !== 0) burden.push({ memberId: m1, weight: b1 });
+    if (b2 !== 0) burden.push({ memberId: m2, weight: b2 });
+    if (ok && burden.length === 0) bad('負担比率がすべて空です');
+    if (!ok) return;
+    list.push({
+      date, payee: col(1), purpose: col(2), unitPrice, taxRate: 0, quantity,
+      note: col(12), category, payer, burden, accountMonth: viewMonth,
+    });
+  });
+  if (errors.length === 0 && list.length === 0) errors.push('取り込む行がありません');
+  return { errors, list };
+}
+
+async function runImport() {
+  importError.textContent = '';
+  const { errors, list } = parseImport(importText.value);
+  if (errors.length > 0) {
+    importError.textContent = errors.join('\n');
+    return;
+  }
+  try {
+    const res = await fetch('/api/transactions/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(list),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const created = await res.json();
+    for (const t of created) {
+      if (t.taxRate === undefined) t.taxRate = 0;
+      if (t.category === undefined) t.category = '';
+      if (t.accountMonth === undefined) t.accountMonth = '';
+      if (!t.payer) t.payer = [];
+      if (!t.burden) t.burden = defaultBurden();
+      transactions.push(t);
+      for (const k of suggestKeys) addSuggestion(k, t[k]);
+    }
+  } catch (e) {
+    importError.textContent = 'インポートに失敗しました: ' + e.message;
+    return;
+  }
+  importDialog.close();
+  renderRows();
+  scrollToBottom();
+}
+
+document.getElementById('import-open').addEventListener('click', () => {
+  importText.value = '';
+  importError.textContent = '';
+  importDialog.showModal();
+  importText.focus();
+});
+document.getElementById('import-cancel').addEventListener('click', () => importDialog.close());
+document.getElementById('import-ok').addEventListener('click', runImport);

@@ -367,6 +367,7 @@ button:focus-visible {
 }
 #cat-dialog,
 #mem-dialog,
+#import-dialog,
 #weight-dialog {
   box-sizing: border-box;
   width: min(36rem, calc(100vw - 2rem));
@@ -377,11 +378,13 @@ button:focus-visible {
 }
 #cat-dialog::backdrop,
 #mem-dialog::backdrop,
+#import-dialog::backdrop,
 #weight-dialog::backdrop {
   background: rgb(0 0 0 / 0.5);
 }
 #cat-dialog h2,
 #mem-dialog h2,
+#import-dialog h2,
 #weight-dialog h2 {
   margin: 0 0 0.5rem;
   font-size: 1.1em;
@@ -521,4 +524,20 @@ td.weight .cat-cell {
 td.weight .cat-cell {
   padding-top: 0;
   padding-bottom: 0;
+}
+
+/* TSVインポート */
+.month-bar .import-btn {
+  margin-left: auto;
+  font: inherit;
+  padding: 0.2rem 0.6rem;
+}
+#import-text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 40vh;
+  font: inherit;
+  font-size: 0.9rem;
+  white-space: pre;
 }
