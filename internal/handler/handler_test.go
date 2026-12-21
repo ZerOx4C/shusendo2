@@ -257,3 +257,32 @@ func TestPinsAPI(t *testing.T) {
 		t.Fatalf("不正なIDで400にならない: %d", rec.Code)
 	}
 }
+
+func TestMembersAPI(t *testing.T) {
+	h := newTestHandler(t)
+
+	rec := do(h, "GET", "/api/members", "")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("空の一覧が違う: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(h, "PUT", "/api/members", `[{"name":"A"},{"name":"B"}]`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("置き換えできない: %d %s", rec.Code, rec.Body.String())
+	}
+	var list []store.Member
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].Name != "A" || list[1].Name != "B" || list[0].ID == 0 {
+		t.Fatalf("置き換え後の一覧が違う: %+v", list)
+	}
+	rec = do(h, "GET", "/api/members", "")
+	if !strings.Contains(rec.Body.String(), `"name":"B"`) {
+		t.Fatalf("取得結果が違う: %s", rec.Body.String())
+	}
+	for _, body := range []string{`null`, `{}`, `[{"name":""}]`, `[{"name":"X"},{"name":"X"}]`, `[{"id":9999,"name":"X"}]`, `x`} {
+		if rec := do(h, "PUT", "/api/members", body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s が400にならない: %d", body, rec.Code)
+		}
+	}
+}

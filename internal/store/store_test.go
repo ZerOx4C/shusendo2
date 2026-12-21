@@ -410,3 +410,56 @@ func TestPins(t *testing.T) {
 		t.Fatalf("削除後の一覧が違う: %+v %v", list, err)
 	}
 }
+
+func TestReplaceMembers(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	list, err := ListMembers(db)
+	if err != nil || len(list) != 0 {
+		t.Fatalf("空の一覧が違う: %+v %v", list, err)
+	}
+	list, err = ReplaceMembers(db, []Member{{Name: " A "}, {Name: "B"}, {Name: "C"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 3 || list[0].Name != "A" || list[0].ID == 0 {
+		t.Fatalf("追加後の一覧が違う: %+v", list)
+	}
+	a, b, c := list[0], list[1], list[2]
+
+	// 並べ替え・改名(入れ替え)・削除(B)・新規(D)
+	list, err = ReplaceMembers(db, []Member{{ID: c.ID, Name: "A"}, {Name: "D"}, {ID: a.ID, Name: "C"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 3 || list[0] != (Member{ID: c.ID, Name: "A"}) || list[1].Name != "D" || list[2] != (Member{ID: a.ID, Name: "C"}) {
+		t.Fatalf("置き換え後の一覧が違う: %+v", list)
+	}
+	_ = b
+
+	for name, bad := range map[string][]Member{
+		"空":       {{Name: "  "}},
+		"重複":      {{Name: "X"}, {Name: " X"}},
+		"ID重複":    {{ID: a.ID, Name: "X"}, {ID: a.ID, Name: "Y"}},
+		"存在しないID": {{ID: 9999, Name: "X"}},
+	} {
+		if _, err := ReplaceMembers(db, bad); err == nil {
+			t.Fatalf("%s がエラーにならない", name)
+		} else if _, ok := err.(*InvalidMembersError); !ok {
+			t.Fatalf("%s のエラー型が違う: %v", name, err)
+		}
+	}
+	after, _ := ListMembers(db)
+	if len(after) != 3 {
+		t.Fatalf("不正な置き換えで変わった: %+v", after)
+	}
+
+	list, err = ReplaceMembers(db, []Member{})
+	if err != nil || len(list) != 0 {
+		t.Fatalf("全削除できない: %+v %v", list, err)
+	}
+}

@@ -35,6 +35,8 @@ func New(db *sql.DB) (http.Handler, error) {
 	mux.HandleFunc("DELETE /api/transactions/{id}", a.deleteTransaction)
 	mux.HandleFunc("GET /api/categories", a.listCategories)
 	mux.HandleFunc("PUT /api/categories", a.replaceCategories)
+	mux.HandleFunc("GET /api/members", a.listMembers)
+	mux.HandleFunc("PUT /api/members", a.replaceMembers)
 	mux.HandleFunc("GET /api/pins", a.listPins)
 	mux.HandleFunc("POST /api/pins", a.addPin)
 	mux.HandleFunc("DELETE /api/pins/{id}", a.deletePin)
@@ -206,4 +208,37 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func serverError(w http.ResponseWriter, err error) {
 	log.Printf("内部エラー: %v", err)
 	http.Error(w, "内部エラー", http.StatusInternalServerError)
+}
+
+func (a *api) listMembers(w http.ResponseWriter, r *http.Request) {
+	list, err := store.ListMembers(a.db)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// replaceMembers はメンバーの一覧全体を本文の配列で置き換え、置き換え後の一覧を返す。
+func (a *api) replaceMembers(w http.ResponseWriter, r *http.Request) {
+	var list []store.Member
+	if err := json.NewDecoder(r.Body).Decode(&list); err != nil {
+		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if list == nil {
+		http.Error(w, "メンバーの配列が無い", http.StatusBadRequest)
+		return
+	}
+	list, err := store.ReplaceMembers(a.db, list)
+	if err != nil {
+		var invalid *store.InvalidMembersError
+		if errors.As(err, &invalid) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }

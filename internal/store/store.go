@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS categories (
 	description TEXT    NOT NULL DEFAULT '',
 	sort_order  INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS members (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	name       TEXT    NOT NULL UNIQUE,
+	sort_order INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS pins (
 	id       INTEGER PRIMARY KEY AUTOINCREMENT,
 	payee    TEXT    NOT NULL DEFAULT '',
@@ -391,4 +396,110 @@ func DeletePin(db *sql.DB, id int64) error {
 		return ErrPinNotFound
 	}
 	return nil
+}
+
+// Member はメンバー1件。表示順は一覧の並び順で表す。取引からは id で参照する。
+type Member struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// InvalidMembersError はメンバーの一覧の内容が不正なことを表す。
+type InvalidMembersError struct {
+	Reason string
+}
+
+func (e *InvalidMembersError) Error() string {
+	return "メンバーが不正: " + e.Reason
+}
+
+// ListMembers はメンバーを表示順で返す。
+func ListMembers(db *sql.DB) ([]Member, error) {
+	rows, err := db.Query(`SELECT id, name FROM members ORDER BY sort_order, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []Member{}
+	for rows.Next() {
+		var m Member
+		if err := rows.Scan(&m.ID, &m.Name); err != nil {
+			return nil, err
+		}
+		list = append(list, m)
+	}
+	return list, rows.Err()
+}
+
+// ReplaceMembers はメンバーの一覧全体を list で置き換え、置き換え後の一覧を返す。
+// list の並び順が表示順になる。ID が 0 のメンバーは新規、既存のIDは同じメンバーの更新として扱い、
+// list に無い既存のメンバーは削除する。名前は前後の空白を除き、空や重複、
+// IDの重複、存在しないIDは InvalidMembersError を返す。
+func ReplaceMembers(db *sql.DB, list []Member) ([]Member, error) {
+	names := map[string]bool{}
+	ids := map[int64]bool{}
+	for i := range list {
+		list[i].Name = strings.TrimSpace(list[i].Name)
+		m := list[i]
+		if m.Name == "" {
+			return nil, &InvalidMembersError{Reason: "名前が空のメンバーがいる"}
+		}
+		if names[m.Name] {
+			return nil, &InvalidMembersError{Reason: "名前が重複している: " + m.Name}
+		}
+		names[m.Name] = true
+		if m.ID != 0 {
+			if ids[m.ID] {
+				return nil, &InvalidMembersError{Reason: fmt.Sprintf("IDが重複している: %d", m.ID)}
+			}
+			ids[m.ID] = true
+		}
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	existing := map[int64]bool{}
+	rows, err := tx.Query(`SELECT id FROM members`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		existing[id] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, m := range list {
+		if m.ID != 0 && !existing[m.ID] {
+			return nil, &InvalidMembersError{Reason: fmt.Sprintf("存在しないID: %d", m.ID)}
+		}
+	}
+
+	// 名前の一意制約に入れ替えで引っかからないよう、全部消してから入れ直す。
+	if _, err := tx.Exec(`DELETE FROM members`); err != nil {
+		return nil, err
+	}
+	for i, m := range list {
+		var id any
+		if m.ID != 0 {
+			id = m.ID
+		}
+		if _, err := tx.Exec(`INSERT INTO members (id, name, sort_order) VALUES (?, ?, ?)`, id, m.Name, i); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return ListMembers(db)
 }

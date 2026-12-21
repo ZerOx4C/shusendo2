@@ -37,6 +37,8 @@ function addSuggestion(key, value) {
 
 // 分類の一覧(GET /api/categories)。起動時に読み込む
 let categories = [];
+// メンバーの一覧(GET /api/members)。起動時に読み込む
+let members = [];
 // 画面が持つ取引(空行を含む)。分類の自動割り当てで同じ用途の取引を探すのに使う
 const transactions = [];
 
@@ -376,6 +378,9 @@ function renderRow(t, placeholder = false) {
   for (const f of fields) {
     if (f.key === 'note') {
       tr.appendChild(totalTd);
+      // 立替・負担(セルの中身は別タスク)
+      tr.appendChild(document.createElement('td'));
+      tr.appendChild(document.createElement('td'));
     }
     const td = document.createElement('td');
     if (f.type === 'category') {
@@ -608,11 +613,13 @@ document.fonts.ready.then(updateCatColWidth);
 
 async function load() {
   try {
-    const [catRes, pinRes] = await Promise.all([fetch('/api/categories'), fetch('/api/pins')]);
+    const [catRes, pinRes, memRes] = await Promise.all([fetch('/api/categories'), fetch('/api/pins'), fetch('/api/members')]);
+    if (!memRes.ok) throw new Error(await memRes.text());
     if (!catRes.ok) throw new Error(await catRes.text());
     if (!pinRes.ok) throw new Error(await pinRes.text());
     categories = await catRes.json();
     pins = await pinRes.json();
+    members = await memRes.json();
     updateCatColWidth();
     await loadTransactions();
     scrollToBottom();
@@ -705,5 +712,83 @@ async function saveCategories() {
 document.getElementById('cat-settings').addEventListener('click', openCatDialog);
 document.getElementById('cat-cancel').addEventListener('click', () => catDialog.close());
 document.getElementById('cat-ok').addEventListener('click', saveCategories);
+
+// メンバー設定ダイアログ
+const memDialog = document.getElementById('mem-dialog');
+const memList = document.getElementById('mem-list');
+const memError = document.getElementById('mem-error');
+// 編集中の一覧。id は既存のメンバーのみ持つ
+let memDraft = [];
+
+function addMemRow(m) {
+  const row = document.createElement('div');
+  row.className = 'cat-row';
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.placeholder = 'メンバー名';
+  name.value = m.name;
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'ti ti-trash';
+  del.title = '削除';
+  const delSlot = document.createElement('span');
+  delSlot.className = 'del-slot';
+  let active = !(m.id === undefined && m.name === '');
+  if (active) delSlot.appendChild(del);
+  row.append(name, delSlot);
+  memList.appendChild(row);
+  memDraft.push(m);
+
+  row.addEventListener('input', () => {
+    m.name = name.value;
+    if (!active) {
+      active = true;
+      delSlot.appendChild(del);
+      addMemRow({ name: '' });
+    }
+  });
+  del.addEventListener('click', () => {
+    row.remove();
+    memDraft.splice(memDraft.indexOf(m), 1);
+  });
+}
+
+function openMemDialog() {
+  memList.textContent = '';
+  memError.textContent = '';
+  memDraft = [];
+  for (const m of members) addMemRow({ id: m.id, name: m.name });
+  addMemRow({ name: '' });
+  memDialog.showModal();
+}
+
+async function saveMembers() {
+  const body = memDraft
+    .filter((m) => m.name.trim() !== '')
+    .map((m) => (m.id === undefined ? { name: m.name.trim() } : { id: m.id, name: m.name.trim() }));
+  try {
+    const res = await fetch('/api/members', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    members = await res.json();
+  } catch (e) {
+    memError.textContent = '保存に失敗しました: ' + e.message;
+    return;
+  }
+  memDialog.close();
+  try {
+    await loadTransactions();
+    statusEl.textContent = '';
+  } catch (e) {
+    statusEl.textContent = '読み込みに失敗しました: ' + e.message;
+  }
+}
+
+for (const b of document.querySelectorAll('.mem-settings')) b.addEventListener('click', openMemDialog);
+document.getElementById('mem-cancel').addEventListener('click', () => memDialog.close());
+document.getElementById('mem-ok').addEventListener('click', saveMembers);
 
 load();

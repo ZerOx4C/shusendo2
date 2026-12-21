@@ -81,6 +81,7 @@ col.col-money { width: calc(11ch + 2.5rem); }
 col.col-count { width: calc(3ch + 2.5rem); }
 /* 消費税: 3桁 + padding + スピンボタン */
 col.col-tax { width: calc(3ch + 2.5rem); }
+col.col-member { width: 7rem; }
 col.col-cat { width: 8rem; } /* 実際の幅は app.js が分類名から設定する */
 col.col-del { width: 2.5rem; }
 td.del {
@@ -186,7 +187,8 @@ th {
   text-align: left;
 }
 /* 分類の見出し: 「分類」と設定ボタンを1行に並べる(列幅は app.js がこの幅以上にする) */
-th:has(#cat-settings) {
+th:has(#cat-settings),
+th:has(.mem-settings) {
   white-space: nowrap;
 }
 /* 分類セル: 入力欄ではなく、フォーカスでメニューを開く */
@@ -324,7 +326,8 @@ button:focus-visible {
 .hdr-btn:hover {
   background: #e8e8e8;
 }
-#cat-dialog {
+#cat-dialog,
+#mem-dialog {
   box-sizing: border-box;
   width: min(36rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
@@ -332,14 +335,17 @@ button:focus-visible {
   border: 1px solid #999;
   border-radius: 8px;
 }
-#cat-dialog::backdrop {
+#cat-dialog::backdrop,
+#mem-dialog::backdrop {
   background: rgb(0 0 0 / 0.5);
 }
-#cat-dialog h2 {
+#cat-dialog h2,
+#mem-dialog h2 {
   margin: 0 0 0.5rem;
   font-size: 1.1em;
 }
-#cat-list {
+#cat-list,
+#mem-list {
   max-height: 60vh;
   overflow-y: auto;
 }
