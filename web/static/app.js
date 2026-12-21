@@ -196,11 +196,16 @@ function isEmpty(t) {
     t.unitPrice === 0 && t.taxRate === 0 && t.quantity === 0;
 }
 
-// 行を追加する。t.id が無ければ入力前の空行で、入力を始めた時点でサーバーに作成する
+// 取引を追加して行を描画する
 function addRow(t) {
   if (t.taxRate === undefined) t.taxRate = 0;
   if (t.category === undefined) t.category = '';
   transactions.push(t);
+  renderRow(t);
+}
+
+// 行を描画する(transactions には触れない)。t.id が無ければ入力前の空行で、入力を始めた時点でサーバーに作成する
+function renderRow(t) {
   const tr = document.createElement('tr');
   let creating = t.id === undefined ? null : Promise.resolve();
   const delTd = document.createElement('td');
@@ -414,10 +419,56 @@ async function loadTransactions() {
   const res = await fetch('/api/transactions');
   if (!res.ok) throw new Error(await res.text());
   transactions.length = 0;
+  for (const t of await res.json()) {
+    if (t.taxRate === undefined) t.taxRate = 0;
+    if (t.category === undefined) t.category = '';
+    transactions.push(t);
+    for (const k of suggestKeys) addSuggestion(k, t[k]);
+  }
+  renderRows();
+}
+
+// 表示月(YYYY-MM)
+function currentMonthStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
+let viewMonth = currentMonthStr();
+const monthPicker = document.getElementById('month-picker');
+monthPicker.value = viewMonth;
+
+// 選択月の取引と日付が空の取引だけ行を作り直し、末尾に空行を置く
+function renderRows() {
+  // 未入力の空行は作り直すので取引から外す
+  for (let i = transactions.length - 1; i >= 0; i--) {
+    if (transactions[i].id === undefined && isEmpty(transactions[i])) transactions.splice(i, 1);
+  }
   rowsEl.textContent = '';
-  for (const t of await res.json()) addRow(t);
+  for (const t of transactions) {
+    if (t.date === '' || t.date.slice(0, 7) === viewMonth) renderRow(t);
+  }
   addRow(newBlank());
 }
+
+function setMonth(m) {
+  if (!/^\d{4}-\d{2}$/.test(m)) {
+    monthPicker.value = viewMonth;
+    return;
+  }
+  viewMonth = m;
+  monthPicker.value = m;
+  renderRows();
+  scrollToBottom();
+}
+
+function shiftMonth(d) {
+  const [y, m] = viewMonth.split('-').map(Number);
+  const dt = new Date(y, m - 1 + d, 1);
+  setMonth(String(dt.getFullYear()).padStart(4, '0') + '-' + String(dt.getMonth() + 1).padStart(2, '0'));
+}
+monthPicker.addEventListener('change', () => setMonth(monthPicker.value));
+document.getElementById('month-prev').addEventListener('click', () => shiftMonth(-1));
+document.getElementById('month-next').addEventListener('click', () => shiftMonth(1));
 
 // 分類列の幅を、最長の分類名と見出し(分類+設定ボタン)に合わせる。
 // 見出しは CSS で折り返さないようにしてあり、実際に描画された中身の幅を測る。

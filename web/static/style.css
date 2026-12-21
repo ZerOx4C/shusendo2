@@ -29,6 +29,22 @@ input, textarea, select, [contenteditable], [contenteditable] * {
   color: #b00;
   font-size: 0.9rem;
 }
+/* 月の切り替え(固定部分) */
+.month-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 1rem;
+  border-bottom: 1px solid #ccc;
+}
+.month-bar .hdr-btn {
+  font-size: 1.2rem;
+  padding: 0.3rem;
+}
+.month-bar input {
+  font: inherit;
+  padding: 0.2rem 0.4rem;
+}
 /* 画面上部から行ヘッダーまでを固定し、この領域だけをスクロールさせる */
 #scroller {
   flex: 1;
