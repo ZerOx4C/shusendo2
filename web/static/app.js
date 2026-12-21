@@ -209,6 +209,194 @@ function buildCategoryCell(td, t, onPick) {
   return render;
 }
 
+// 立替・負担の既定値
+function defaultBurden() { return [{ memberId: 0, weight: 1 }]; }
+function isDefaultBurden(b) { return b.length === 1 && b[0].memberId === 0 && b[0].weight === 1; }
+
+// 重みの組の表示名。memberId 0 は家計、一覧に無いメンバーは削除済み
+function weightName(id) {
+  if (id === 0) return '家計';
+  const m = members.find((x) => x.id === id);
+  return m ? m.name : '(削除済み)';
+}
+function isValidWeightId(id) { return id === 0 || members.some((x) => x.id === id); }
+
+// 1件ならその名前、複数なら「A 2 : B 1」の形
+function formatWeights(list) {
+  if (list.length === 0) return '';
+  if (list.length === 1) return weightName(list[0].memberId);
+  return list.map((w) => weightName(w.memberId) + ' ' + w.weight).join(' : ');
+}
+
+// 詳細設定ダイアログ
+const wDialog = document.getElementById('weight-dialog');
+const wTitle = document.getElementById('weight-title');
+const wList = document.getElementById('weight-list');
+const wError = document.getElementById('weight-error');
+let wOnOk = null;
+let wInputs = [];
+
+// rows: [{ memberId, label }]。current: 現在の重みの組。決定で onOk(新しい組) を呼ぶ
+function openWeightDialog(title, rows, current, allowEmpty, onOk) {
+  wTitle.textContent = title;
+  wList.textContent = '';
+  wError.textContent = '';
+  wInputs = rows.map((r) => {
+    const row = document.createElement('label');
+    row.className = 'weight-row';
+    const name = document.createElement('span');
+    name.textContent = r.label;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    const cur = current.find((w) => w.memberId === r.memberId);
+    input.value = cur ? String(cur.weight) : '';
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('input', () => {
+      const d = input.value.replace(/[^0-9]/g, '');
+      if (d !== input.value) input.value = d;
+    });
+    row.append(name, input);
+    wList.appendChild(row);
+    return { memberId: r.memberId, input };
+  });
+  wOnOk = () => {
+    const result = [];
+    for (const w of wInputs) {
+      const n = parseInt(w.input.value, 10) || 0;
+      if (n > 0) result.push({ memberId: w.memberId, weight: n });
+    }
+    if (result.length === 0 && !allowEmpty) {
+      wError.textContent = '1つ以上に重みを入力してください';
+      return;
+    }
+    wDialog.close();
+    onOk(result);
+  };
+  wDialog.showModal();
+}
+document.getElementById('weight-cancel').addEventListener('click', () => wDialog.close());
+document.getElementById('weight-ok').addEventListener('click', () => { if (wOnOk) wOnOk(); });
+
+// 立替(key='payer')・負担(key='burden')のセルを作る。分類セルと同じ形のポップアップメニューで、
+// メンバー(負担は先頭に家計)と「詳細設定」を選ばせる。選んで値が変わったら onPick を呼ぶ
+function buildWeightCell(td, t, key, onPick) {
+  const isBurden = key === 'burden';
+  td.className = 'category';
+  const cell = document.createElement('div');
+  cell.className = 'cat-cell';
+  cell.tabIndex = 0;
+  const nameEl = document.createElement('span');
+  nameEl.className = 'cat-name';
+  const warn = document.createElement('i');
+  warn.className = 'ti ti-alert-circle cat-warn';
+  warn.title = '削除済みのメンバーが含まれています';
+  cell.append(nameEl, warn);
+  td.appendChild(cell);
+
+  const render = () => {
+    const text = formatWeights(t[key]);
+    nameEl.textContent = text;
+    nameEl.title = text;
+    warn.hidden = t[key].every((w) => isValidWeightId(w.memberId));
+  };
+
+  let menu = null;
+  let items = [];
+  let active = -1;
+
+  const setActive = (i) => {
+    if (active >= 0 && items[active]) items[active].el.classList.remove('active');
+    active = i;
+    if (active >= 0 && items[active]) {
+      items[active].el.classList.add('active');
+      items[active].el.scrollIntoView({ block: 'nearest' });
+    }
+  };
+
+  const close = () => {
+    if (!menu) return;
+    menu.remove();
+    menu = null;
+    items = [];
+    active = -1;
+  };
+
+  const set = (list) => {
+    t[key] = list;
+    render();
+    onPick();
+  };
+
+  const detail = () => {
+    const rows = [];
+    if (isBurden) rows.push({ memberId: 0, label: '家計' });
+    for (const m of members) rows.push({ memberId: m.id, label: m.name });
+    for (const w of t[key]) {
+      if (!isValidWeightId(w.memberId)) rows.push({ memberId: w.memberId, label: weightName(w.memberId) });
+    }
+    openWeightDialog(isBurden ? '負担の詳細設定' : '立替の詳細設定', rows, t[key], !isBurden, (list) => {
+      set(list);
+      close(); // ダイアログを閉じるとセルにフォーカスが戻りメニューが開くので閉じておく
+    });
+  };
+
+  const pick = (opt) => {
+    close();
+    if (opt.detail) { detail(); return; }
+    const cur = t[key];
+    if (cur.length === 1 && cur[0].memberId === opt.memberId && cur[0].weight === 1) return;
+    set([{ memberId: opt.memberId, weight: 1 }]);
+  };
+
+  const open = () => {
+    if (menu) return;
+    menu = document.createElement('div');
+    menu.className = 'cat-menu';
+    const opts = [];
+    if (isBurden) opts.push({ memberId: 0, label: '家計' });
+    for (const m of members) opts.push({ memberId: m.id, label: m.name });
+    opts.push({ detail: true, label: '詳細設定' });
+    items = opts.map((o) => {
+      const el = document.createElement('div');
+      el.className = 'cat-item';
+      const n = document.createElement('span');
+      n.className = 'cat-item-name';
+      n.textContent = o.label;
+      el.appendChild(n);
+      el.addEventListener('mousedown', (e) => e.preventDefault());
+      el.addEventListener('click', () => pick(o));
+      menu.appendChild(el);
+      return { el, opt: o };
+    });
+    td.appendChild(menu);
+    const cur = t[key];
+    const single = cur.length === 1 ? cur[0].memberId : null;
+    setActive(Math.max(0, items.findIndex((x) => !x.opt.detail && x.opt.memberId === single)));
+  };
+
+  cell.addEventListener('focus', open);
+  cell.addEventListener('blur', close);
+  cell.addEventListener('click', open);
+  cell.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (menu) { e.preventDefault(); close(); }
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!menu) { open(); return; }
+      const d = e.key === 'ArrowDown' ? 1 : -1;
+      setActive((active + d + items.length) % items.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!menu) { open(); return; }
+      if (active >= 0) pick(items[active].opt);
+    }
+  });
+
+  render();
+  return render;
+}
+
 // 日付入力を YYYY-MM-DD に直す。解釈できない・実在しない場合は null
 function parseDate(text, now = new Date()) {
   const s = text.trim();
@@ -241,18 +429,21 @@ function formatTotal(t) {
 }
 
 function newBlank() {
-  return { date: '', payee: '', purpose: '', category: '', unitPrice: 0, taxRate: 0, quantity: 1, note: '' };
+  return { date: '', payee: '', purpose: '', category: '', unitPrice: 0, taxRate: 0, quantity: 1, note: '', payer: [], burden: defaultBurden() };
 }
 
 function isEmpty(t) {
   return t.date === '' && t.payee === '' && t.purpose === '' && t.category === '' && t.note === '' &&
-    t.unitPrice === 0 && t.taxRate === 0 && t.quantity === 1;
+    t.unitPrice === 0 && t.taxRate === 0 && t.quantity === 1 &&
+    t.payer.length === 0 && isDefaultBurden(t.burden);
 }
 
 // 取引を追加して行を描画する
 function addRow(t) {
   if (t.taxRate === undefined) t.taxRate = 0;
   if (t.category === undefined) t.category = '';
+  if (!t.payer) t.payer = [];
+  if (!t.burden) t.burden = defaultBurden();
   transactions.push(t);
   renderRow(t);
 }
@@ -378,9 +569,14 @@ function renderRow(t, placeholder = false) {
   for (const f of fields) {
     if (f.key === 'note') {
       tr.appendChild(totalTd);
-      // 立替・負担(セルの中身は別タスク)
-      tr.appendChild(document.createElement('td'));
-      tr.appendChild(document.createElement('td'));
+      for (const key of ['payer', 'burden']) {
+        const wtd = document.createElement('td');
+        buildWeightCell(wtd, t, key, () => {
+          activate();
+          save();
+        });
+        tr.appendChild(wtd);
+      }
     }
     const td = document.createElement('td');
     if (f.type === 'category') {
@@ -521,6 +717,8 @@ async function loadTransactions() {
   for (const t of await res.json()) {
     if (t.taxRate === undefined) t.taxRate = 0;
     if (t.category === undefined) t.category = '';
+    if (!t.payer) t.payer = [];
+    if (!t.burden) t.burden = defaultBurden();
     transactions.push(t);
     for (const k of suggestKeys) addSuggestion(k, t[k]);
   }

@@ -327,7 +327,8 @@ button:focus-visible {
   background: #e8e8e8;
 }
 #cat-dialog,
-#mem-dialog {
+#mem-dialog,
+#weight-dialog {
   box-sizing: border-box;
   width: min(36rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
@@ -336,16 +337,19 @@ button:focus-visible {
   border-radius: 8px;
 }
 #cat-dialog::backdrop,
-#mem-dialog::backdrop {
+#mem-dialog::backdrop,
+#weight-dialog::backdrop {
   background: rgb(0 0 0 / 0.5);
 }
 #cat-dialog h2,
-#mem-dialog h2 {
+#mem-dialog h2,
+#weight-dialog h2 {
   margin: 0 0 0.5rem;
   font-size: 1.1em;
 }
 #cat-list,
-#mem-list {
+#mem-list,
+#weight-list {
   max-height: 60vh;
   overflow-y: auto;
 }
@@ -399,4 +403,32 @@ button:focus-visible {
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 0.8rem;
+}
+/* 詳細設定ダイアログの重みの行 */
+#weight-dialog {
+  width: min(22rem, calc(100vw - 2rem));
+}
+.weight-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.3rem;
+}
+.weight-row span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.weight-row input {
+  box-sizing: border-box;
+  width: 6rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #999;
+  border-radius: 6px;
+  font: inherit;
+  text-align: right;
+}
+.weight-row input:focus {
+  outline: 2px solid #2a6fdb;
+  outline-offset: -1px;
 }
