@@ -31,6 +31,7 @@ func New(db *sql.DB) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/transactions", a.listTransactions)
 	mux.HandleFunc("POST /api/transactions", a.addTransaction)
+	mux.HandleFunc("POST /api/transactions/import", a.importTransactions)
 	mux.HandleFunc("PUT /api/transactions/{id}", a.updateTransaction)
 	mux.HandleFunc("DELETE /api/transactions/{id}", a.deleteTransaction)
 	mux.HandleFunc("GET /api/categories", a.listCategories)
@@ -76,6 +77,31 @@ func (a *api) addTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, t)
+}
+
+// importTransactions は取引の配列をまとめて追加し、採番済みの取引を送った順で返す。
+// 1件でも不正なら何も追加せず 400 にする。
+func (a *api) importTransactions(w http.ResponseWriter, r *http.Request) {
+	var list []store.Transaction
+	if err := json.NewDecoder(r.Body).Decode(&list); err != nil {
+		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if list == nil {
+		http.Error(w, "取引の配列が無い", http.StatusBadRequest)
+		return
+	}
+	list, err := store.AddTransactions(a.db, list)
+	if err != nil {
+		var invalid *store.InvalidTransactionError
+		if errors.As(err, &invalid) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, list)
 }
 
 // updateTransaction は取引の全項目を本文の内容で置き換える。

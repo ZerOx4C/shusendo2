@@ -305,6 +305,46 @@ func AddTransaction(db *sql.DB, t Transaction) (Transaction, error) {
 	return t, nil
 }
 
+// AddTransactions は取引をまとめて追加し、採番したIDを入れた取引を list と同じ順で返す。
+// 各要素は AddTransaction と同じく検証する。1件でも不正なら何も追加しない。
+// 全体を1つのDBトランザクションで行う。
+func AddTransactions(db *sql.DB, list []Transaction) ([]Transaction, error) {
+	out := make([]Transaction, len(list))
+	copy(out, list)
+	payers := make([]string, len(out))
+	burdens := make([]string, len(out))
+	for i := range out {
+		if err := ValidateTransaction(&out[i]); err != nil {
+			return nil, err
+		}
+		var err error
+		payers[i], burdens[i], err = marshalShares(out[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	for i := range out {
+		t := &out[i]
+		res, err := tx.Exec(`INSERT INTO transactions (date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden, account_month)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category, payers[i], burdens[i], t.AccountMonth)
+		if err != nil {
+			return nil, err
+		}
+		if t.ID, err = res.LastInsertId(); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // UpdateTransaction は t.ID の取引の全項目を t の内容で置き換える。
 // 計上月と立替・負担は ValidateTransaction と同じく検証し、省略なら既定値にする。
 func UpdateTransaction(db *sql.DB, t Transaction) error {

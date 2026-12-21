@@ -754,3 +754,44 @@ func TestOpenAddsAccountMonthColumn(t *testing.T) {
 		}
 	}
 }
+
+func TestAddTransactions(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	got, err := AddTransactions(db, []Transaction{
+		{Date: "2026-12-02", Payee: "B"},
+		{Date: "2026-12-01", Payee: "A", AccountMonth: "2027-01"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Payee != "B" || got[1].Payee != "A" || got[0].ID == 0 || got[1].ID <= got[0].ID {
+		t.Fatalf("返り値が違う: %+v", got)
+	}
+	if got[0].Burden == nil || got[0].Payer == nil {
+		t.Fatalf("既定値が入っていない: %+v", got[0])
+	}
+	list, err := ListTransactions(db)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("保存件数が違う: %+v %v", list, err)
+	}
+
+	empty, err := AddTransactions(db, []Transaction{})
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("空配列: %+v %v", empty, err)
+	}
+
+	var invalid *InvalidTransactionError
+	_, err = AddTransactions(db, []Transaction{{Payee: "C"}, {AccountMonth: "bad"}})
+	if !errors.As(err, &invalid) {
+		t.Fatalf("InvalidTransactionError にならない: %v", err)
+	}
+	list, err = ListTransactions(db)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("不正な要素があるのに追加された: %+v %v", list, err)
+	}
+}

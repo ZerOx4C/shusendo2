@@ -444,3 +444,35 @@ func TestTransactionAccountMonthAPI(t *testing.T) {
 		t.Fatalf("一覧が違う: %+v", list)
 	}
 }
+
+func TestImportTransactionsAPI(t *testing.T) {
+	h := newTestHandler(t)
+	rec := do(h, "POST", "/api/transactions/import", `[{"date":"2026-12-02","payee":"B"},{"date":"2026-12-01","payee":"A","accountMonth":"2027-01"}]`)
+	if rec.Code != 201 {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	var got []store.Transaction
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Payee != "B" || got[1].Payee != "A" || got[0].ID == 0 || got[1].ID == 0 {
+		t.Fatalf("返り値が違う: %+v", got)
+	}
+
+	rec = do(h, "POST", "/api/transactions/import", `[]`)
+	if rec.Code != 201 || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("空配列: %d %s", rec.Code, rec.Body)
+	}
+
+	for _, body := range []string{`null`, `{}`, `x`, `[{"payee":"C"},{"accountMonth":"bad"}]`, `[{"payee":"C"},{"payer":[{"memberId":1,"weight":0}]}]`} {
+		if rec := do(h, "POST", "/api/transactions/import", body); rec.Code != 400 {
+			t.Fatalf("%s: status = %d", body, rec.Code)
+		}
+	}
+
+	rec = do(h, "GET", "/api/transactions", "")
+	var list []store.Transaction
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list) != 2 {
+		t.Fatalf("保存件数が違う: %s %v", rec.Body, err)
+	}
+}
