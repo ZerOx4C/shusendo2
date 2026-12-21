@@ -228,6 +228,33 @@ function formatWeights(list) {
   return list.map((w) => weightName(w.memberId) + ' ' + w.weight).join(' : ');
 }
 
+// 対象(家計・メンバー)のアイコン要素。家計は ti-home、アイコン設定済みのメンバーは丸い画像、
+// 未設定のメンバーは名前の頭文字、削除済みは ti-user-question
+function weightIconEl(id) {
+  if (id === 0) {
+    const i = document.createElement('i');
+    i.className = 'ti ti-home wicon';
+    return i;
+  }
+  const m = members.find((x) => x.id === id);
+  if (m && m.icon) {
+    const img = document.createElement('img');
+    img.className = 'wicon wicon-img';
+    img.src = m.icon;
+    img.alt = '';
+    return img;
+  }
+  if (!m) {
+    const i = document.createElement('i');
+    i.className = 'ti ti-user-question wicon';
+    return i;
+  }
+  const s = document.createElement('span');
+  s.className = 'wicon wicon-initial';
+  s.textContent = Array.from(m.name)[0] || '?';
+  return s;
+}
+
 // 詳細設定ダイアログ
 const wDialog = document.getElementById('weight-dialog');
 const wTitle = document.getElementById('weight-title');
@@ -295,9 +322,17 @@ function buildWeightCell(td, t, key, onPick) {
   td.appendChild(cell);
 
   const render = () => {
-    const text = formatWeights(t[key]);
-    nameEl.textContent = text;
-    nameEl.title = text;
+    const list = t[key];
+    nameEl.textContent = '';
+    nameEl.title = formatWeights(list);
+    for (const w of list) {
+      const part = document.createElement('span');
+      part.className = 'wpart';
+      part.title = weightName(w.memberId);
+      part.appendChild(weightIconEl(w.memberId));
+      if (list.length > 1) part.append(String(w.weight));
+      nameEl.appendChild(part);
+    }
     warn.hidden = t[key].every((w) => isValidWeightId(w.memberId));
   };
 
@@ -363,6 +398,7 @@ function buildWeightCell(td, t, key, onPick) {
       const n = document.createElement('span');
       n.className = 'cat-item-name';
       n.textContent = o.label;
+      if (!o.detail) n.prepend(weightIconEl(o.memberId));
       el.appendChild(n);
       el.addEventListener('mousedown', (e) => e.preventDefault());
       el.addEventListener('click', () => pick(o));

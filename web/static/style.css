@@ -214,6 +214,37 @@ td.category {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* 立替・負担のアイコン(セル・メニュー共通)。メンバーの画像は丸くくり抜く */
+.wicon {
+  flex-shrink: 0;
+  width: 1.4rem;
+  height: 1.4rem;
+  font-size: 1.1rem;
+  line-height: 1.4rem;
+  text-align: center;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+.wicon-img {
+  object-fit: cover;
+  border-radius: 50%;
+}
+.wicon-initial {
+  display: inline-block;
+  border-radius: 50%;
+  background: #ddd;
+  color: #444;
+  font-size: 0.8rem;
+}
+.wpart {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-right: 0.6rem;
+}
+.cat-item-name .wicon {
+  margin-right: 0.4rem;
+}
 /* 定義に無い分類の警告アイコン */
 .cat-warn {
   flex-shrink: 0;
