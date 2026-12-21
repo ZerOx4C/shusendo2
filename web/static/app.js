@@ -307,7 +307,7 @@ document.getElementById('weight-ok').addEventListener('click', () => { if (wOnOk
 
 // 立替(key='payer')・負担(key='burden')のセルを作る。分類セルと同じ形のポップアップメニューで、
 // メンバー(負担は先頭に家計)と「詳細設定」を選ばせる。選んで値が変わったら onPick を呼ぶ
-function buildWeightCell(td, t, key, onPick) {
+function buildWeightCell(td, t, key, onPick, isShown = () => true) {
   const isBurden = key === 'burden';
   td.className = 'category weight';
   const cell = document.createElement('div');
@@ -325,6 +325,11 @@ function buildWeightCell(td, t, key, onPick) {
     const list = t[key];
     nameEl.textContent = '';
     nameEl.title = formatWeights(list);
+    if (!isShown()) {
+      nameEl.title = '';
+      warn.hidden = true;
+      return;
+    }
     for (const w of list) {
       const part = document.createElement('span');
       part.className = 'wpart';
@@ -493,6 +498,10 @@ function renderRow(t, placeholder = false) {
   const tr = document.createElement('tr');
   if (placeholder) tr.className = 'placeholder';
   let creating = t.id === undefined ? null : Promise.resolve();
+  // 未保存の行では、初期値のままの件数と負担を表示しない(利用者が操作したら表示する)
+  const touched = { quantity: false, burden: false };
+  const isShown = (key) => creating !== null || touched[key];
+  const renders = {};
   // 左端のピン留めボタン。保存済みの行とプレースホルダー行にだけ出す
   const pinTd = document.createElement('td');
   pinTd.className = 'pin';
@@ -541,6 +550,7 @@ function renderRow(t, placeholder = false) {
   const activate = () => {
     if (creating || !hasKey()) return;
     create().catch(() => {});
+    for (const k in renders) renders[k]();
     delTd.appendChild(delBtn);
     pinTd.appendChild(pinBtn);
     if (placeholder) {
@@ -609,10 +619,12 @@ function renderRow(t, placeholder = false) {
       tr.appendChild(totalTd);
       for (const key of ['payer', 'burden']) {
         const wtd = document.createElement('td');
-        buildWeightCell(wtd, t, key, () => {
+        const rd = buildWeightCell(wtd, t, key, () => {
+          if (key === 'burden') { touched.burden = true; rd(); }
           activate();
           save();
-        });
+        }, key === 'burden' ? () => isShown('burden') : undefined);
+        if (key === 'burden') renders.burden = rd;
         tr.appendChild(wtd);
       }
     }
@@ -669,13 +681,16 @@ function renderRow(t, placeholder = false) {
     const input = document.createElement('input');
     const isNum = f.type === 'number';
     input.type = 'text';
-    const show = () => { input.value = t[f.key] === 0 ? '' : f.fmt(t[f.key]); };
+    const show = () => {
+      input.value = t[f.key] === 0 || (f.key === 'quantity' && !isShown('quantity')) ? '' : f.fmt(t[f.key]);
+    };
+    if (f.key === 'quantity') renders.quantity = show;
     if (isNum) {
       td.className = 'num';
       input.inputMode = 'numeric';
       show();
       input.addEventListener('focus', () => {
-        input.value = t[f.key] === 0 ? '' : String(t[f.key]);
+        input.value = t[f.key] === 0 || (f.key === 'quantity' && !isShown('quantity')) ? '' : String(t[f.key]);
         input.select();
       });
       input.addEventListener('blur', show);
@@ -695,7 +710,9 @@ function renderRow(t, placeholder = false) {
       input.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
         e.preventDefault();
-        const n = Math.max(1, t.quantity + (e.key === 'ArrowUp' ? 1 : -1));
+        // 空欄(未表示)のときは、最初の操作で初期値の 1 にする
+        const n = isShown('quantity') ? Math.max(1, t.quantity + (e.key === 'ArrowUp' ? 1 : -1)) : 1;
+        touched.quantity = true;
         input.value = String(n);
         input.dispatchEvent(new Event('input'));
         dirty = true;
@@ -707,6 +724,7 @@ function renderRow(t, placeholder = false) {
       });
     }
     input.addEventListener('input', () => {
+      if (f.key === 'quantity') touched.quantity = true;
       if (isNum) {
         // 単価だけは先頭の - を受け付ける(割引など)
         const neg = f.key === 'unitPrice' && input.value.trim().startsWith('-');
