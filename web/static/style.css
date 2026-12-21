@@ -24,6 +24,10 @@ input, textarea, select, [contenteditable], [contenteditable] * {
 .top h1 {
   margin: 0;
   font-size: 1.2rem;
+  line-height: 0;
+}
+.top h1 img {
+  height: 1.5rem;
 }
 #status {
   color: #b00;

@@ -9,7 +9,7 @@
 | `internal/store/` | SQLiteを開く処理、テーブル作成、取引の取得・追加・更新、分類・メンバーの取得・置き換え、メンバーのアイコンの保存・取得、ピン留めの取得・追加・削除 |
 | `internal/handler/` | ルーティング、静的ファイル配信、JSON API |
 | `web/embed.go` | `web/static` をバイナリに埋め込む |
-| `web/static/` | `index.html` / `style.css` / `app.js` |
+| `web/static/` | `index.html` / `style.css` / `app.js` / `logo.svg`(ヘッダーのタイトルロゴ。文字はNoto Sans JP Boldの字形をパスにしたもので、フォントに依存しない) / `favicon.svg` |
 | `web/static/vendor/tabler-icons/` | 同梱したTabler Icons(Webfont版、バージョンは `VERSION`、MIT) |
 
 ## 2. エンドポイント
