@@ -407,8 +407,10 @@ function buildWeightCell(td, t, key, onPick) {
     });
     td.appendChild(menu);
     const cur = t[key];
-    const single = cur.length === 1 ? cur[0].memberId : null;
-    setActive(Math.max(0, items.findIndex((x) => !x.opt.detail && x.opt.memberId === single)));
+    const single = cur.length === 1 && cur[0].weight === 1 ? cur[0].memberId : null;
+    const idx = items.findIndex((x) => single !== null && !x.opt.detail && x.opt.memberId === single);
+    // 1人で重み1でなければ(または該当メンバーが無ければ)詳細設定を選ぶ
+    setActive(idx >= 0 ? idx : items.length - 1);
   };
 
   cell.addEventListener('focus', open);
