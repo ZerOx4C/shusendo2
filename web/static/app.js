@@ -1181,7 +1181,7 @@ function parseImport(text) {
     const category = col(3);
     if (category !== '' && !categories.some((x) => x.name === category)) bad('未定義の分類です: ' + category);
     const intOf = (s) => {
-      const v = s.replace(/[¥,]/g, '');
+      const v = s.replace(/[\u00A5\uFFE5\\,\uFF0C\s]/g, '');
       return /^-?\d+$/.test(v) ? Number(v) : null;
     };
     let unitPrice = 0;
