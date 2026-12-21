@@ -99,6 +99,37 @@ td.del button {
 td.del button:hover {
   background: #fbecee;
 }
+/* ピン留めボタン(左端の列) */
+col.col-pin { width: 2.5rem; }
+td.pin {
+  text-align: center;
+}
+td.pin button {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 1rem;
+  color: #999;
+  padding: 0.6rem 0.5rem;
+}
+td.pin button:hover {
+  background: #e8e8e8;
+}
+td.pin button.pinned {
+  color: #2a6fdb;
+}
+td.pin button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+td.pin button:disabled:hover {
+  background: transparent;
+}
+/* ピン留めした組の未保存の行(日付か単価を入れると保存される) */
+tr.placeholder input, tr.placeholder .cat-name {
+  color: #888;
+}
 td input {
   box-sizing: border-box;
   width: 100%;

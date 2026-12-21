@@ -40,6 +40,51 @@ let categories = [];
 // 画面が持つ取引(空行を含む)。分類の自動割り当てで同じ用途の取引を探すのに使う
 const transactions = [];
 
+// ピン留めした「取引先、用途、分類」の組(GET /api/pins)。起動時に読み込む
+let pins = [];
+
+// 取引と同じ組のピン留めを返す(前後の空白は除いて比べる)。無ければ undefined
+function findPin(t) {
+  const payee = t.payee.trim();
+  const purpose = t.purpose.trim();
+  const category = t.category.trim();
+  return pins.find((p) => p.payee === payee && p.purpose === purpose && p.category === category);
+}
+
+// 取引先・用途・分類がすべて空の組はピン留めできない
+function isPinKeyEmpty(t) {
+  return t.payee.trim() === '' && t.purpose.trim() === '' && t.category.trim() === '';
+}
+
+// 取引の組をピン留め/解除し、表を描き直す(スクロール位置は保つ)
+async function togglePin(t) {
+  try {
+    const p = findPin(t);
+    if (p) {
+      const res = await fetch('/api/pins/' + p.id, { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) throw new Error(await res.text());
+      pins = pins.filter((x) => x.id !== p.id);
+    } else {
+      if (isPinKeyEmpty(t)) return;
+      const res = await fetch('/api/pins', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payee: t.payee, purpose: t.purpose, category: t.category }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const np = await res.json();
+      if (!pins.some((x) => x.id === np.id)) pins.push(np);
+    }
+    statusEl.textContent = '';
+  } catch (e) {
+    statusEl.textContent = 'ピン留めに失敗しました: ' + e.message;
+    return;
+  }
+  const top = scroller.scrollTop;
+  renderRows();
+  scroller.scrollTop = top;
+}
+
 function isValidCategory(name) {
   return categories.some((c) => c.name === name);
 }
@@ -210,10 +255,28 @@ function addRow(t) {
   renderRow(t);
 }
 
-// 行を描画する(transactions には触れない)。t.id が無ければ入力前の空行で、入力を始めた時点でサーバーに作成する
-function renderRow(t) {
+// 行を描画する(transactions には触れない)。t.id が無ければ入力前の空行で、入力を始めた時点でサーバーに作成する。
+// placeholder が真なら、ピン留めした組のプレースホルダー行として描く。重要フィールドが入るまで保存せず、
+// 入ったら取引を作って transactions に加える(下に空行は足さない)
+function renderRow(t, placeholder = false) {
   const tr = document.createElement('tr');
+  if (placeholder) tr.className = 'placeholder';
   let creating = t.id === undefined ? null : Promise.resolve();
+  // 左端のピン留めボタン。保存済みの行とプレースホルダー行にだけ出す
+  const pinTd = document.createElement('td');
+  pinTd.className = 'pin';
+  const pinBtn = document.createElement('button');
+  pinBtn.type = 'button';
+  pinBtn.tabIndex = -1;
+  const updatePin = () => {
+    const pinned = findPin(t) !== undefined;
+    pinBtn.className = 'ti ' + (pinned ? 'ti-pinned pinned' : 'ti-pin');
+    pinBtn.title = pinned ? 'ピン留めを解除' : 'ピン留め(取引先・用途・分類の組)';
+    pinBtn.disabled = !pinned && isPinKeyEmpty(t);
+  };
+  pinBtn.addEventListener('click', () => togglePin(t));
+  if (t.id !== undefined || placeholder) pinTd.appendChild(pinBtn);
+  tr.appendChild(pinTd);
   const delTd = document.createElement('td');
   delTd.className = 'del';
   const delBtn = document.createElement('button');
@@ -248,6 +311,13 @@ function renderRow(t) {
     if (creating || !hasKey()) return;
     create().catch(() => {});
     delTd.appendChild(delBtn);
+    pinTd.appendChild(pinBtn);
+    if (placeholder) {
+      placeholder = false;
+      tr.classList.remove('placeholder');
+      transactions.push(t);
+      return;
+    }
     addRow(newBlank());
     scrollToBottom();
   };
@@ -270,6 +340,7 @@ function renderRow(t) {
   delBtn.addEventListener('click', remove);
 
   tr.addEventListener('input', activate);
+  tr.addEventListener('input', updatePin);
   tr.addEventListener('focusout', (ev) => {
     if (ev.relatedTarget && tr.contains(ev.relatedTarget)) return;
     // 作成済みで中身が空に戻った行は消す(未入力の末尾の空行は残す)
@@ -309,6 +380,7 @@ function renderRow(t) {
     const td = document.createElement('td');
     if (f.type === 'category') {
       renderCategory = buildCategoryCell(td, t, () => {
+        updatePin();
         activate();
         save();
       });
@@ -417,6 +489,7 @@ function renderRow(t) {
         if (c === '') return;
         t.category = c;
         renderCategory();
+        updatePin();
       });
     }
     input.addEventListener('change', () => {
@@ -428,6 +501,7 @@ function renderRow(t) {
   }
   tr.appendChild(delTd);
   updateTotal();
+  updatePin();
   rowsEl.appendChild(tr);
 }
 
@@ -466,8 +540,23 @@ function renderRows() {
   // 重要フィールド待ちで入力途中の行は残す(その行が末尾の入力行になる)
   const pending = transactions.some((t) => t.id === undefined);
   rowsEl.textContent = '';
+  const inMonth = (t) => t.date === '' || t.date.slice(0, 7) === viewMonth;
+  // ピン留めした組を先頭に置く。その月に同じ組の取引があればその行を、無ければプレースホルダー行を出す
+  // (保存前の入力途中の行は末尾の入力行として残すので対象外)
+  const placed = new Set();
+  for (const p of pins) {
+    const matches = transactions.filter((t) => t.id !== undefined && inMonth(t) && findPin(t) === p);
+    if (matches.length === 0) {
+      renderRow({ ...newBlank(), payee: p.payee, purpose: p.purpose, category: p.category }, true);
+      continue;
+    }
+    for (const t of matches) {
+      placed.add(t);
+      renderRow(t);
+    }
+  }
   for (const t of transactions) {
-    if (t.date === '' || t.date.slice(0, 7) === viewMonth) renderRow(t);
+    if (!placed.has(t) && inMonth(t)) renderRow(t);
   }
   if (!pending) addRow(newBlank());
 }
@@ -519,9 +608,11 @@ document.fonts.ready.then(updateCatColWidth);
 
 async function load() {
   try {
-    const catRes = await fetch('/api/categories');
+    const [catRes, pinRes] = await Promise.all([fetch('/api/categories'), fetch('/api/pins')]);
     if (!catRes.ok) throw new Error(await catRes.text());
+    if (!pinRes.ok) throw new Error(await pinRes.text());
     categories = await catRes.json();
+    pins = await pinRes.json();
     updateCatColWidth();
     await loadTransactions();
     scrollToBottom();

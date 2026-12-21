@@ -204,3 +204,56 @@ func TestCategoriesAPI(t *testing.T) {
 		}
 	}
 }
+
+func TestPinsAPI(t *testing.T) {
+	h := newTestHandler(t)
+	rec := do(h, "GET", "/api/pins", "")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("空の一覧が違う: %d %s", rec.Code, rec.Body.String())
+	}
+	body := `{"payee":"大家","purpose":"家賃","category":"住居"}`
+	rec = do(h, "POST", "/api/pins", body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("追加できない: %d %s", rec.Code, rec.Body.String())
+	}
+	var added store.Pin
+	if err := json.Unmarshal(rec.Body.Bytes(), &added); err != nil {
+		t.Fatal(err)
+	}
+	if added.ID == 0 || added.Payee != "大家" || added.Purpose != "家賃" || added.Category != "住居" {
+		t.Fatalf("追加結果が違う: %+v", added)
+	}
+	// 同じ組は200で既存を返す
+	rec = do(h, "POST", "/api/pins", body)
+	var dup store.Pin
+	if err := json.Unmarshal(rec.Body.Bytes(), &dup); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || dup != added {
+		t.Fatalf("同じ組の扱いが違う: %d %+v", rec.Code, dup)
+	}
+	if rec := do(h, "POST", "/api/pins", `{"payee":"","purpose":" "}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("空の組で400にならない: %d", rec.Code)
+	}
+	if rec := do(h, "POST", "/api/pins", `{`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("不正なJSONで400にならない: %d", rec.Code)
+	}
+	rec = do(h, "GET", "/api/pins", "")
+	var list []store.Pin
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0] != added {
+		t.Fatalf("一覧が違う: %+v", list)
+	}
+	path := "/api/pins/" + jsonID(added.ID)
+	if rec := do(h, "DELETE", path, ""); rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("削除できない: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "DELETE", path, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("存在しないIDで404にならない: %d", rec.Code)
+	}
+	if rec := do(h, "DELETE", "/api/pins/abc", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("不正なIDで400にならない: %d", rec.Code)
+	}
+}

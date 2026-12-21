@@ -35,6 +35,9 @@ func New(db *sql.DB) (http.Handler, error) {
 	mux.HandleFunc("DELETE /api/transactions/{id}", a.deleteTransaction)
 	mux.HandleFunc("GET /api/categories", a.listCategories)
 	mux.HandleFunc("PUT /api/categories", a.replaceCategories)
+	mux.HandleFunc("GET /api/pins", a.listPins)
+	mux.HandleFunc("POST /api/pins", a.addPin)
+	mux.HandleFunc("DELETE /api/pins/{id}", a.deletePin)
 	mux.Handle("/", http.FileServerFS(sub))
 	return mux, nil
 }
@@ -140,6 +143,56 @@ func (a *api) replaceCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+func (a *api) listPins(w http.ResponseWriter, r *http.Request) {
+	list, err := store.ListPins(a.db)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// addPin は組をピン留めする。新規なら 201、同じ組が既にあれば 200 でそれを返す。
+func (a *api) addPin(w http.ResponseWriter, r *http.Request) {
+	var p store.Pin
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	p, created, err := store.AddPin(a.db, p)
+	if err != nil {
+		if errors.Is(err, store.ErrEmptyPin) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, p)
+}
+
+// deletePin はピン留めを解除する。
+func (a *api) deletePin(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "IDが不正", http.StatusBadRequest)
+		return
+	}
+	if err := store.DeletePin(a.db, id); err != nil {
+		if errors.Is(err, store.ErrPinNotFound) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

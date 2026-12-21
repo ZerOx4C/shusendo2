@@ -363,3 +363,50 @@ func TestOpenFixesZeroQuantity(t *testing.T) {
 		t.Fatalf("件数の移行が違う: %+v", list)
 	}
 }
+
+func TestPins(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	list, err := ListPins(db)
+	if err != nil || list == nil || len(list) != 0 {
+		t.Fatalf("空の一覧が違う: %v %v", list, err)
+	}
+	a, created, err := AddPin(db, Pin{Payee: " 大家 ", Purpose: "家賃", Category: "住居"})
+	if err != nil || !created || a.ID == 0 {
+		t.Fatalf("追加できない: %+v %v %v", a, created, err)
+	}
+	if a.Payee != "大家" {
+		t.Fatalf("前後の空白が除かれていない: %q", a.Payee)
+	}
+	// 同じ組は追加せず既存を返す
+	dup, created, err := AddPin(db, Pin{Payee: "大家", Purpose: "家賃", Category: "住居"})
+	if err != nil || created || dup.ID != a.ID {
+		t.Fatalf("同じ組の扱いが違う: %+v %v %v", dup, created, err)
+	}
+	// 一部だけ違えば別の組
+	b, created, err := AddPin(db, Pin{Purpose: "家賃"})
+	if err != nil || !created || b.ID == a.ID {
+		t.Fatalf("別の組を追加できない: %+v %v %v", b, created, err)
+	}
+	if _, _, err := AddPin(db, Pin{Payee: " "}); !errors.Is(err, ErrEmptyPin) {
+		t.Fatalf("空の組で ErrEmptyPin にならない: %v", err)
+	}
+	list, err = ListPins(db)
+	if err != nil || len(list) != 2 || list[0] != a || list[1] != b {
+		t.Fatalf("一覧が違う: %+v %v", list, err)
+	}
+	if err := DeletePin(db, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeletePin(db, a.ID); !errors.Is(err, ErrPinNotFound) {
+		t.Fatalf("削除済みIDで ErrPinNotFound にならない: %v", err)
+	}
+	list, err = ListPins(db)
+	if err != nil || len(list) != 1 || list[0] != b {
+		t.Fatalf("削除後の一覧が違う: %+v %v", list, err)
+	}
+}

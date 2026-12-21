@@ -36,6 +36,13 @@ CREATE TABLE IF NOT EXISTS categories (
 	name        TEXT    NOT NULL UNIQUE,
 	description TEXT    NOT NULL DEFAULT '',
 	sort_order  INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS pins (
+	id       INTEGER PRIMARY KEY AUTOINCREMENT,
+	payee    TEXT    NOT NULL DEFAULT '',
+	purpose  TEXT    NOT NULL DEFAULT '',
+	category TEXT    NOT NULL DEFAULT '',
+	UNIQUE (payee, purpose, category)
 )`
 
 // Transaction は取引1件。日付は "YYYY-MM-DD" 形式の文字列(未入力なら空)。
@@ -309,4 +316,79 @@ func ReplaceCategories(db *sql.DB, list []Category) ([]Category, error) {
 		return nil, err
 	}
 	return ListCategories(db)
+}
+
+// ErrPinNotFound は指定したIDのピン留めが無いことを表す。
+var ErrPinNotFound = errors.New("ピン留めが見つからない")
+
+// ErrEmptyPin は取引先・用途・分類がすべて空の組をピン留めしようとしたことを表す。
+var ErrEmptyPin = errors.New("取引先・用途・分類がすべて空の組はピン留めできない")
+
+// Pin はピン留めした「取引先、用途、分類」の組。
+type Pin struct {
+	ID       int64  `json:"id"`
+	Payee    string `json:"payee"`
+	Purpose  string `json:"purpose"`
+	Category string `json:"category"`
+}
+
+// ListPins はピン留めをIDの昇順で返す。
+func ListPins(db *sql.DB) ([]Pin, error) {
+	rows, err := db.Query(`SELECT id, payee, purpose, category FROM pins ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []Pin{}
+	for rows.Next() {
+		var p Pin
+		if err := rows.Scan(&p.ID, &p.Payee, &p.Purpose, &p.Category); err != nil {
+			return nil, err
+		}
+		list = append(list, p)
+	}
+	return list, rows.Err()
+}
+
+// AddPin は組をピン留めし、IDを入れて返す。各項目は前後の空白を除いて保存する。
+// 同じ組が既にあれば追加せずにそれを返し、created は false になる。
+// すべて空なら ErrEmptyPin を返す。p.ID は無視する。
+func AddPin(db *sql.DB, p Pin) (pin Pin, created bool, err error) {
+	p.Payee = strings.TrimSpace(p.Payee)
+	p.Purpose = strings.TrimSpace(p.Purpose)
+	p.Category = strings.TrimSpace(p.Category)
+	if p.Payee == "" && p.Purpose == "" && p.Category == "" {
+		return Pin{}, false, ErrEmptyPin
+	}
+	res, err := db.Exec(`INSERT OR IGNORE INTO pins (payee, purpose, category) VALUES (?, ?, ?)`,
+		p.Payee, p.Purpose, p.Category)
+	if err != nil {
+		return Pin{}, false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return Pin{}, false, err
+	}
+	err = db.QueryRow(`SELECT id FROM pins WHERE payee = ? AND purpose = ? AND category = ?`,
+		p.Payee, p.Purpose, p.Category).Scan(&p.ID)
+	if err != nil {
+		return Pin{}, false, err
+	}
+	return p, n > 0, nil
+}
+
+// DeletePin は id のピン留めを削除する。無ければ ErrPinNotFound を返す。
+func DeletePin(db *sql.DB, id int64) error {
+	res, err := db.Exec(`DELETE FROM pins WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrPinNotFound
+	}
+	return nil
 }
