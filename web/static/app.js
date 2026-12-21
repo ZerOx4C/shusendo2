@@ -11,7 +11,7 @@ const fields = [
   { key: 'payee', type: 'text' },
   { key: 'purpose', type: 'text' },
   { key: 'category', type: 'category' },
-  { key: 'unitPrice', type: 'number', fmt: (n) => '¥' + n.toLocaleString('en-US') },
+  { key: 'unitPrice', type: 'number', fmt: formatYen },
   { key: 'taxRate', type: 'number', fmt: (n) => n + '%' }, // 消費税率(%)。総額の計算には使わない
   { key: 'quantity', type: 'number', fmt: (n) => 'x ' + n },
   { key: 'note', type: 'text' },
@@ -183,17 +183,23 @@ function parseDate(text, now = new Date()) {
   return String(y).padStart(4, '0') + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
 }
 
+// 金額を表示用に整える。負数は -¥1,234 の形にする
+function formatYen(n) {
+  return (n < 0 ? '-' : '') + '¥' + Math.abs(n).toLocaleString('en-US');
+}
+
+// 単価が未入力(0)のときは総額を表示しない
 function formatTotal(t) {
-  return '¥' + (t.unitPrice * t.quantity).toLocaleString('en-US');
+  return t.unitPrice === 0 ? '' : formatYen(t.unitPrice * t.quantity);
 }
 
 function newBlank() {
-  return { date: '', payee: '', purpose: '', category: '', unitPrice: 0, taxRate: 0, quantity: 0, note: '' };
+  return { date: '', payee: '', purpose: '', category: '', unitPrice: 0, taxRate: 0, quantity: 1, note: '' };
 }
 
 function isEmpty(t) {
   return t.date === '' && t.payee === '' && t.purpose === '' && t.category === '' && t.note === '' &&
-    t.unitPrice === 0 && t.taxRate === 0 && t.quantity === 0;
+    t.unitPrice === 0 && t.taxRate === 0 && t.quantity === 1;
 }
 
 // 取引を追加して行を描画する
@@ -234,9 +240,12 @@ function renderRow(t) {
     return creating;
   };
 
-  // 空行に入力が始まったら通常の行にして、下に新しい空行を出す
+  // 重要フィールド(日付・単価)が入っているか
+  const hasKey = () => t.date !== '' || t.unitPrice !== 0;
+
+  // 空行に重要フィールドが入力されたら取引を作って通常の行にして、下に新しい空行を出す
   const activate = () => {
-    if (creating) return;
+    if (creating || !hasKey()) return;
     create().catch(() => {});
     delTd.appendChild(delBtn);
     addRow(newBlank());
@@ -273,7 +282,10 @@ function renderRow(t) {
 
   const save = async () => {
     try {
-      if (!creating) await create();
+      if (!creating) {
+        if (!hasKey()) return; // 重要フィールドが入るまでは画面側で保持する
+        await create();
+      }
       await creating;
       const res = await fetch('/api/transactions/' + t.id, {
         method: 'PUT',
@@ -336,6 +348,7 @@ function renderRow(t) {
         }
         input.value = v;
         t.date = v;
+        activate();
         save();
       });
       td.append(btn, input, picker);
@@ -371,8 +384,8 @@ function renderRow(t) {
       input.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
         e.preventDefault();
-        const n = Math.max(0, t.quantity + (e.key === 'ArrowUp' ? 1 : -1));
-        input.value = n === 0 ? '' : String(n);
+        const n = Math.max(1, t.quantity + (e.key === 'ArrowUp' ? 1 : -1));
+        input.value = String(n);
         input.dispatchEvent(new Event('input'));
         dirty = true;
         input.select();
@@ -384,9 +397,13 @@ function renderRow(t) {
     }
     input.addEventListener('input', () => {
       if (isNum) {
+        // 単価だけは先頭の - を受け付ける(割引など)
+        const neg = f.key === 'unitPrice' && input.value.trim().startsWith('-');
         const digits = input.value.replace(/[^0-9]/g, '');
-        if (digits !== input.value) input.value = digits;
-        t[f.key] = parseInt(digits, 10) || 0;
+        const text = (neg ? '-' : '') + digits;
+        if (text !== input.value) input.value = text;
+        t[f.key] = (parseInt(digits, 10) || 0) * (neg ? -1 : 1);
+        if (f.key === 'quantity' && t.quantity < 1) t.quantity = 1;
       } else {
         t[f.key] = input.value;
       }
@@ -402,7 +419,10 @@ function renderRow(t) {
         renderCategory();
       });
     }
-    input.addEventListener('change', save);
+    input.addEventListener('change', () => {
+      if (f.key === 'quantity' && t.quantity < 1) t.quantity = 1;
+      save();
+    });
     td.appendChild(input);
     tr.appendChild(td);
   }
@@ -443,11 +463,13 @@ function renderRows() {
   for (let i = transactions.length - 1; i >= 0; i--) {
     if (transactions[i].id === undefined && isEmpty(transactions[i])) transactions.splice(i, 1);
   }
+  // 重要フィールド待ちで入力途中の行は残す(その行が末尾の入力行になる)
+  const pending = transactions.some((t) => t.id === undefined);
   rowsEl.textContent = '';
   for (const t of transactions) {
     if (t.date === '' || t.date.slice(0, 7) === viewMonth) renderRow(t);
   }
-  addRow(newBlank());
+  if (!pending) addRow(newBlank());
 }
 
 function setMonth(m) {

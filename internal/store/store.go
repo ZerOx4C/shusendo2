@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 	purpose    TEXT    NOT NULL DEFAULT '',
 	unit_price INTEGER NOT NULL DEFAULT 0,
 	tax_rate   INTEGER NOT NULL DEFAULT 0,
-	quantity   INTEGER NOT NULL DEFAULT 0,
+	quantity   INTEGER NOT NULL DEFAULT 1,
 	note       TEXT    NOT NULL DEFAULT '',
 	category   TEXT    NOT NULL DEFAULT ''
 );
@@ -76,7 +76,7 @@ func Open(dataDir string) (*sql.DB, error) {
 	return db, nil
 }
 
-// migrate は古いDBファイルに無い列を足す。既存の行の値は列の既定値になる。
+// migrate は古いDBファイルに無い列を足し(既存の行の値は列の既定値になる)、件数が0の取引を1にする。
 func migrate(db *sql.DB) error {
 	columns := []struct{ name, def string }{
 		{"tax_rate", "INTEGER NOT NULL DEFAULT 0"},
@@ -92,6 +92,10 @@ func migrate(db *sql.DB) error {
 				return err
 			}
 		}
+	}
+	// 件数の下限は1。0以下の取引は1に直す
+	if _, err := db.Exec(`UPDATE transactions SET quantity = 1 WHERE quantity < 1`); err != nil {
+		return err
 	}
 	return nil
 }

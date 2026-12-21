@@ -327,3 +327,39 @@ func TestReplaceCategories(t *testing.T) {
 		t.Fatalf("全削除できない: %+v %v", list, err)
 	}
 }
+
+func TestOpenFixesZeroQuantity(t *testing.T) {
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", filepath.Join(dir, DBFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE transactions (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		date       TEXT    NOT NULL DEFAULT '',
+		payee      TEXT    NOT NULL DEFAULT '',
+		purpose    TEXT    NOT NULL DEFAULT '',
+		unit_price INTEGER NOT NULL DEFAULT 0,
+		tax_rate   INTEGER NOT NULL DEFAULT 0,
+		quantity   INTEGER NOT NULL DEFAULT 0,
+		note       TEXT    NOT NULL DEFAULT '',
+		category   TEXT    NOT NULL DEFAULT ''
+	);
+	INSERT INTO transactions (date, unit_price, quantity) VALUES ('2026-12-01', -100, 0), ('2026-12-02', 200, 3)`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	list, err := ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].Quantity != 1 || list[1].Quantity != 3 || list[0].UnitPrice != -100 {
+		t.Fatalf("件数の移行が違う: %+v", list)
+	}
+}
