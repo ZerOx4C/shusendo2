@@ -37,6 +37,8 @@ func New(db *sql.DB) (http.Handler, error) {
 	mux.HandleFunc("PUT /api/categories", a.replaceCategories)
 	mux.HandleFunc("GET /api/members", a.listMembers)
 	mux.HandleFunc("PUT /api/members", a.replaceMembers)
+	mux.HandleFunc("GET /api/members/{id}/icon", a.getMemberIcon)
+	mux.HandleFunc("PUT /api/members/{id}/icon", a.putMemberIcon)
 	mux.HandleFunc("GET /api/pins", a.listPins)
 	mux.HandleFunc("POST /api/pins", a.addPin)
 	mux.HandleFunc("DELETE /api/pins/{id}", a.deletePin)
@@ -249,4 +251,76 @@ func (a *api) replaceMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+// maxIconSize はアイコン画像の上限(バイト)。画面側で縮小してから送る前提。
+const maxIconSize = 1 << 20
+
+// iconTypes は受け付けるアイコン画像の形式(中身から判定する)。
+var iconTypes = map[string]bool{
+	"image/png":  true,
+	"image/jpeg": true,
+	"image/gif":  true,
+	"image/webp": true,
+}
+
+// putMemberIcon は本文の画像(PNG/JPEG/GIF/WebP、1MiBまで)をメンバーのアイコンにし、更新後のメンバーを返す。
+func (a *api) putMemberIcon(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "IDが不正", http.StatusBadRequest)
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxIconSize))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "画像が大きすぎる", http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "本文を読めない: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(data) == 0 {
+		http.Error(w, "画像が空", http.StatusBadRequest)
+		return
+	}
+	ctype := http.DetectContentType(data)
+	if !iconTypes[ctype] {
+		http.Error(w, "対応していない画像の形式: "+ctype, http.StatusUnsupportedMediaType)
+		return
+	}
+	m, err := store.SetMemberIcon(a.db, id, data, ctype)
+	if err != nil {
+		if errors.Is(err, store.ErrMemberNotFound) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+// getMemberIcon はメンバーのアイコン画像を返す。メンバーが無い、またはアイコン未設定なら 404。
+func (a *api) getMemberIcon(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "IDが不正", http.StatusBadRequest)
+		return
+	}
+	data, ctype, err := store.MemberIcon(a.db, id)
+	if err != nil {
+		if errors.Is(err, store.ErrMemberNotFound) || errors.Is(err, store.ErrIconNotFound) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", ctype)
+	// URLに版(?v=)が付き、画像を変えるとURLが変わるので、長くキャッシュしてよい
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(data)
 }

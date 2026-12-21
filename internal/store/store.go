@@ -42,8 +42,11 @@ CREATE TABLE IF NOT EXISTS categories (
 );
 CREATE TABLE IF NOT EXISTS members (
 	id         INTEGER PRIMARY KEY AUTOINCREMENT,
-	name       TEXT    NOT NULL UNIQUE,
-	sort_order INTEGER NOT NULL DEFAULT 0
+	name         TEXT    NOT NULL UNIQUE,
+	sort_order   INTEGER NOT NULL DEFAULT 0,
+	icon         BLOB,
+	icon_type    TEXT    NOT NULL DEFAULT '',
+	icon_version INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS pins (
 	id       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -179,20 +182,37 @@ func migrate(db *sql.DB) error {
 		{"payer", "TEXT NOT NULL DEFAULT '" + defaultPayerJSON + "'"},
 		{"burden", "TEXT NOT NULL DEFAULT '" + defaultBurdenJSON + "'"},
 	}
-	for _, c := range columns {
-		has, err := hasColumn(db, "transactions", c.name)
-		if err != nil {
-			return err
-		}
-		if !has {
-			if _, err := db.Exec(`ALTER TABLE transactions ADD COLUMN ` + c.name + ` ` + c.def); err != nil {
-				return err
-			}
-		}
+	if err := addColumns(db, "transactions", columns); err != nil {
+		return err
+	}
+	// メンバーのアイコン。既存のメンバーはアイコン未設定(NULL)になる
+	memberColumns := []struct{ name, def string }{
+		{"icon", "BLOB"},
+		{"icon_type", "TEXT NOT NULL DEFAULT ''"},
+		{"icon_version", "INTEGER NOT NULL DEFAULT 0"},
+	}
+	if err := addColumns(db, "members", memberColumns); err != nil {
+		return err
 	}
 	// 件数の下限は1。0以下の取引は1に直す
 	if _, err := db.Exec(`UPDATE transactions SET quantity = 1 WHERE quantity < 1`); err != nil {
 		return err
+	}
+	return nil
+}
+
+// addColumns は table に無い列を ALTER TABLE ... ADD COLUMN で足す。
+func addColumns(db *sql.DB, table string, columns []struct{ name, def string }) error {
+	for _, c := range columns {
+		has, err := hasColumn(db, table, c.name)
+		if err != nil {
+			return err
+		}
+		if !has {
+			if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + c.name + ` ` + c.def); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -516,6 +536,18 @@ func DeletePin(db *sql.DB, id int64) error {
 type Member struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	// Icon はアイコン画像のURL(GET /api/members/{id}/icon?v=版)。未設定なら空。置き換えのときは無視する
+	Icon string `json:"icon"`
+}
+
+// ErrMemberNotFound は指定したIDのメンバーが無いことを表す。
+var ErrMemberNotFound = errors.New("メンバーが見つからない")
+
+// ErrIconNotFound はメンバーにアイコンが設定されていないことを表す。
+var ErrIconNotFound = errors.New("アイコンが設定されていない")
+
+func iconURL(id, version int64) string {
+	return fmt.Sprintf("/api/members/%d/icon?v=%d", id, version)
 }
 
 // InvalidMembersError はメンバーの一覧の内容が不正なことを表す。
@@ -529,7 +561,7 @@ func (e *InvalidMembersError) Error() string {
 
 // ListMembers はメンバーを表示順で返す。
 func ListMembers(db *sql.DB) ([]Member, error) {
-	rows, err := db.Query(`SELECT id, name FROM members ORDER BY sort_order, id`)
+	rows, err := db.Query(`SELECT id, name, icon IS NOT NULL, icon_version FROM members ORDER BY sort_order, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -537,8 +569,13 @@ func ListMembers(db *sql.DB) ([]Member, error) {
 	list := []Member{}
 	for rows.Next() {
 		var m Member
-		if err := rows.Scan(&m.ID, &m.Name); err != nil {
+		var hasIcon bool
+		var version int64
+		if err := rows.Scan(&m.ID, &m.Name, &hasIcon, &version); err != nil {
 			return nil, err
+		}
+		if hasIcon {
+			m.Icon = iconURL(m.ID, version)
 		}
 		list = append(list, m)
 	}
@@ -599,16 +636,29 @@ func ReplaceMembers(db *sql.DB, list []Member) ([]Member, error) {
 		}
 	}
 
-	// 名前の一意制約に入れ替えで引っかからないよう、全部消してから入れ直す。
-	if _, err := tx.Exec(`DELETE FROM members`); err != nil {
-		return nil, err
+	// list に無い既存のメンバーを消す。残るメンバーはアイコンを保つため行を消さずに更新する。
+	for id := range existing {
+		if !ids[id] {
+			if _, err := tx.Exec(`DELETE FROM members WHERE id = ?`, id); err != nil {
+				return nil, err
+			}
+		}
+	}
+	// 名前の一意制約に入れ替えで引っかからないよう、残るメンバーの名前を一旦仮の値にする。
+	// 仮の名前は空白で終わるので、前後の空白を除いた正規の名前とは重ならない。
+	for id := range ids {
+		if _, err := tx.Exec(`UPDATE members SET name = ? WHERE id = ?`, fmt.Sprintf("\x00%d ", id), id); err != nil {
+			return nil, err
+		}
 	}
 	for i, m := range list {
-		var id any
 		if m.ID != 0 {
-			id = m.ID
+			if _, err := tx.Exec(`UPDATE members SET name = ?, sort_order = ? WHERE id = ?`, m.Name, i, m.ID); err != nil {
+				return nil, err
+			}
+			continue
 		}
-		if _, err := tx.Exec(`INSERT INTO members (id, name, sort_order) VALUES (?, ?, ?)`, id, m.Name, i); err != nil {
+		if _, err := tx.Exec(`INSERT INTO members (name, sort_order) VALUES (?, ?)`, m.Name, i); err != nil {
 			return nil, err
 		}
 	}
@@ -616,4 +666,44 @@ func ReplaceMembers(db *sql.DB, list []Member) ([]Member, error) {
 		return nil, err
 	}
 	return ListMembers(db)
+}
+
+// SetMemberIcon はメンバーのアイコン画像を data(形式は contentType)で置き換え、更新後のメンバーを返す。
+// 画像の版を1つ進めるので、メンバーの icon のURLが変わる。無いIDは ErrMemberNotFound を返す。
+func SetMemberIcon(db *sql.DB, id int64, data []byte, contentType string) (Member, error) {
+	res, err := db.Exec(`UPDATE members SET icon = ?, icon_type = ?, icon_version = icon_version + 1 WHERE id = ?`, data, contentType, id)
+	if err != nil {
+		return Member{}, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return Member{}, err
+	}
+	if n == 0 {
+		return Member{}, ErrMemberNotFound
+	}
+	m := Member{ID: id}
+	var version int64
+	if err := db.QueryRow(`SELECT name, icon_version FROM members WHERE id = ?`, id).Scan(&m.Name, &version); err != nil {
+		return Member{}, err
+	}
+	m.Icon = iconURL(id, version)
+	return m, nil
+}
+
+// MemberIcon はメンバーのアイコン画像とその形式を返す。
+// 無いIDは ErrMemberNotFound、アイコン未設定なら ErrIconNotFound を返す。
+func MemberIcon(db *sql.DB, id int64) (data []byte, contentType string, err error) {
+	var icon []byte
+	err = db.QueryRow(`SELECT icon, icon_type FROM members WHERE id = ?`, id).Scan(&icon, &contentType)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", ErrMemberNotFound
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if icon == nil {
+		return nil, "", ErrIconNotFound
+	}
+	return icon, contentType, nil
 }

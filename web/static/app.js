@@ -915,12 +915,85 @@ document.getElementById('cat-ok').addEventListener('click', saveCategories);
 const memDialog = document.getElementById('mem-dialog');
 const memList = document.getElementById('mem-list');
 const memError = document.getElementById('mem-error');
-// 編集中の一覧。id は既存のメンバーのみ持つ
+// 編集中の一覧。id は既存のメンバーのみ持つ。
+// icon は設定済みアイコンのURL、iconBlob は選んだがまだ送っていない画像(決定で送る)
 let memDraft = [];
+
+// アイコンとして送る画像の一辺(px)。中央を正方形に切り抜いて縮小する
+const ICON_SIZE = 256;
+
+// 画像ファイルを読み込み、中央を正方形に切り抜いて ICON_SIZE 以下に縮小した PNG の Blob を返す
+async function makeIconBlob(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    try {
+      await img.decode();
+    } catch {
+      throw new Error('画像を読み込めません');
+    }
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    const out = Math.min(ICON_SIZE, side);
+    const canvas = document.createElement('canvas');
+    canvas.width = out;
+    canvas.height = out;
+    canvas.getContext('2d').drawImage(img,
+      (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, out, out);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('画像を変換できません');
+    return blob;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 function addMemRow(m) {
   const row = document.createElement('div');
-  row.className = 'cat-row';
+  row.className = 'cat-row mem-row';
+  // アイコン。押すとファイルを選び、選んだ画像を丸く表示する(送るのは決定のとき)
+  const iconBtn = document.createElement('button');
+  iconBtn.type = 'button';
+  iconBtn.className = 'mem-icon-btn';
+  const file = document.createElement('input');
+  file.type = 'file';
+  file.accept = 'image/png,image/jpeg,image/gif,image/webp';
+  file.hidden = true;
+  let previewUrl = null;
+  const renderIcon = () => {
+    iconBtn.textContent = '';
+    const src = previewUrl || m.icon;
+    if (src) {
+      const img = document.createElement('img');
+      img.className = 'mem-icon';
+      img.src = src;
+      img.alt = '';
+      iconBtn.appendChild(img);
+      iconBtn.title = 'アイコンを変更';
+    } else {
+      const i = document.createElement('i');
+      i.className = 'ti ti-photo-plus';
+      iconBtn.appendChild(i);
+      iconBtn.title = 'アイコンを設定';
+    }
+  };
+  renderIcon();
+  iconBtn.addEventListener('click', () => file.click());
+  file.addEventListener('change', async () => {
+    const f = file.files[0];
+    file.value = '';
+    if (!f) return;
+    try {
+      m.iconBlob = await makeIconBlob(f);
+    } catch (e) {
+      memError.textContent = 'アイコンを設定できません: ' + e.message;
+      return;
+    }
+    memError.textContent = '';
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(m.iconBlob);
+    renderIcon();
+  });
   const name = document.createElement('input');
   name.type = 'text';
   name.placeholder = 'メンバー名';
@@ -933,7 +1006,9 @@ function addMemRow(m) {
   delSlot.className = 'del-slot';
   let active = !(m.id === undefined && m.name === '');
   if (active) delSlot.appendChild(del);
-  row.append(name, delSlot);
+  // 末尾の空行はアイコンを設定できない(名前を入れると設定できる)
+  iconBtn.disabled = !active;
+  row.append(iconBtn, file, name, delSlot);
   memList.appendChild(row);
   memDraft.push(m);
 
@@ -942,6 +1017,7 @@ function addMemRow(m) {
     if (!active) {
       active = true;
       delSlot.appendChild(del);
+      iconBtn.disabled = false;
       addMemRow({ name: '' });
     }
   });
@@ -955,15 +1031,15 @@ function openMemDialog() {
   memList.textContent = '';
   memError.textContent = '';
   memDraft = [];
-  for (const m of members) addMemRow({ id: m.id, name: m.name });
+  for (const m of members) addMemRow({ id: m.id, name: m.name, icon: m.icon });
   addMemRow({ name: '' });
   memDialog.showModal();
 }
 
 async function saveMembers() {
-  const body = memDraft
-    .filter((m) => m.name.trim() !== '')
-    .map((m) => (m.id === undefined ? { name: m.name.trim() } : { id: m.id, name: m.name.trim() }));
+  const rows = memDraft.filter((m) => m.name.trim() !== '');
+  const body = rows.map((m) => (m.id === undefined ? { name: m.name.trim() } : { id: m.id, name: m.name.trim() }));
+  let saved = false;
   try {
     const res = await fetch('/api/members', {
       method: 'PUT',
@@ -972,8 +1048,28 @@ async function saveMembers() {
     });
     if (!res.ok) throw new Error(await res.text());
     members = await res.json();
+    saved = true;
+    // 返る一覧は送った順。新規の行にも採番された id を持たせ、やり直しても二重に追加しないようにする
+    rows.forEach((m, i) => { m.id = members[i].id; });
+    // 選んだアイコンは、id が決まってから送る
+    for (const m of rows) {
+      if (!m.iconBlob) continue;
+      const r = await fetch('/api/members/' + m.id + '/icon', {
+        method: 'PUT',
+        headers: { 'Content-Type': m.iconBlob.type },
+        body: m.iconBlob,
+      });
+      if (!r.ok) throw new Error(m.name.trim() + ' のアイコン: ' + await r.text());
+      const updated = await r.json();
+      m.iconBlob = null;
+      m.icon = updated.icon;
+      const i = members.findIndex((x) => x.id === updated.id);
+      if (i >= 0) members[i] = updated;
+    }
   } catch (e) {
     memError.textContent = '保存に失敗しました: ' + e.message;
+    // 一覧の置き換えまで済んでいれば、表はその内容で描き直す
+    if (saved) renderRows();
     return;
   }
   memDialog.close();

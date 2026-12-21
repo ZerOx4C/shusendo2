@@ -351,3 +351,59 @@ func TestMembersAPI(t *testing.T) {
 		}
 	}
 }
+
+func TestMemberIconAPI(t *testing.T) {
+	h := newTestHandler(t)
+	rec := do(h, "PUT", "/api/members", `[{"name":"A"}]`)
+	var list []store.Member
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	id := jsonID(list[0].ID)
+	if list[0].Icon != "" {
+		t.Fatalf("未設定のアイコンが空でない: %+v", list[0])
+	}
+	if rec := do(h, "GET", "/api/members/"+id+"/icon", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("未設定のアイコンが404にならない: %d", rec.Code)
+	}
+
+	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 16)
+	rec = do(h, "PUT", "/api/members/"+id+"/icon", png)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("アイコンを設定できない: %d %s", rec.Code, rec.Body.String())
+	}
+	var m store.Member
+	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != list[0].ID || !strings.HasPrefix(m.Icon, "/api/members/"+id+"/icon") {
+		t.Fatalf("設定後のメンバーが違う: %+v", m)
+	}
+	rec = do(h, "GET", m.Icon, "")
+	if rec.Code != http.StatusOK || rec.Body.String() != png || rec.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("アイコンの取得結果が違う: %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	rec = do(h, "GET", "/api/members", "")
+	if !strings.Contains(rec.Body.String(), `"icon":"`+m.Icon+`"`) {
+		t.Fatalf("一覧にアイコンのURLが無い: %s", rec.Body.String())
+	}
+
+	for _, c := range []struct {
+		path, body string
+		code       int
+	}{
+		{"/api/members/9999/icon", png, http.StatusNotFound},
+		{"/api/members/x/icon", png, http.StatusBadRequest},
+		{"/api/members/" + id + "/icon", "", http.StatusBadRequest},
+		{"/api/members/" + id + "/icon", "text", http.StatusUnsupportedMediaType},
+		{"/api/members/" + id + "/icon", png + strings.Repeat("\x00", 1<<20), http.StatusRequestEntityTooLarge},
+	} {
+		if rec := do(h, "PUT", c.path, c.body); rec.Code != c.code {
+			t.Fatalf("%s (%dバイト) が %d にならない: %d", c.path, len(c.body), c.code, rec.Code)
+		}
+	}
+	// 失敗した設定でアイコンは変わらない
+	if rec := do(h, "GET", m.Icon, ""); rec.Body.String() != png {
+		t.Fatal("失敗した設定でアイコンが変わった")
+	}
+}

@@ -392,6 +392,44 @@ button:focus-visible {
 .cat-row .del-slot button:hover {
   background: #fbecee;
 }
+/* メンバー設定の行。先頭にアイコンのボタンを置く */
+.mem-row {
+  align-items: center;
+}
+.mem-row input[type="text"] {
+  flex: 1;
+}
+.mem-icon-btn {
+  flex: none;
+  box-sizing: border-box;
+  width: 2.2rem;
+  height: 2.2rem;
+  padding: 0;
+  border: 1px dashed #999;
+  border-radius: 50%;
+  background: #f4f4f4;
+  color: #666;
+  font-size: 1.1rem;
+  cursor: pointer;
+  overflow: hidden;
+}
+.mem-icon-btn > .ti {
+  margin-right: 0;
+}
+.mem-icon-btn:has(img) {
+  border-style: solid;
+}
+.mem-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.mem-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
 .dlg-error {
   color: #b00;
   font-size: 0.9rem;

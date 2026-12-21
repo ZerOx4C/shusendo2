@@ -529,3 +529,96 @@ func TestTransactionShares(t *testing.T) {
 		t.Fatalf("不正な値で内容が変わった: %+v", list)
 	}
 }
+
+func TestOpenAddsMemberIconColumns(t *testing.T) {
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", filepath.Join(dir, DBFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE members (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		name       TEXT    NOT NULL UNIQUE,
+		sort_order INTEGER NOT NULL DEFAULT 0
+	);
+	INSERT INTO members (name, sort_order) VALUES ('A', 0), ('B', 1)`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	list, err := ListMembers(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].Name != "A" || list[1].Name != "B" || list[0].Icon != "" || list[1].Icon != "" {
+		t.Fatalf("メンバーの移行が違う: %+v", list)
+	}
+	if _, _, err := MemberIcon(db, list[0].ID); !errors.Is(err, ErrIconNotFound) {
+		t.Fatalf("未設定のアイコンのエラーが違う: %v", err)
+	}
+	if _, err := SetMemberIcon(db, list[0].ID, []byte("png"), "image/png"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMemberIcon(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	list, err := ReplaceMembers(db, []Member{{Name: "A"}, {Name: "B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := list[0], list[1]
+
+	m, err := SetMemberIcon(db, a.ID, []byte("one"), "image/png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != a.ID || m.Name != "A" || m.Icon == "" {
+		t.Fatalf("設定後のメンバーが違う: %+v", m)
+	}
+	m2, err := SetMemberIcon(db, a.ID, []byte("two"), "image/jpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m2.Icon == m.Icon {
+		t.Fatalf("変更してもURLが変わらない: %s", m2.Icon)
+	}
+	data, ctype, err := MemberIcon(db, a.ID)
+	if err != nil || string(data) != "two" || ctype != "image/jpeg" {
+		t.Fatalf("取得したアイコンが違う: %q %q %v", data, ctype, err)
+	}
+	if _, err := SetMemberIcon(db, 9999, []byte("x"), "image/png"); !errors.Is(err, ErrMemberNotFound) {
+		t.Fatalf("無いIDのエラーが違う: %v", err)
+	}
+	if _, _, err := MemberIcon(db, 9999); !errors.Is(err, ErrMemberNotFound) {
+		t.Fatalf("無いIDの取得のエラーが違う: %v", err)
+	}
+
+	// 名前の入れ替え・並べ替え・追加をしてもアイコンは残る
+	list, err = ReplaceMembers(db, []Member{{ID: b.ID, Name: "A"}, {Name: "C"}, {ID: a.ID, Name: "B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 3 || list[0].ID != b.ID || list[0].Icon != "" || list[2].ID != a.ID || list[2].Name != "B" || list[2].Icon != m2.Icon {
+		t.Fatalf("置き換え後のアイコンが違う: %+v", list)
+	}
+	if data, _, _ := MemberIcon(db, a.ID); string(data) != "two" {
+		t.Fatalf("置き換え後にアイコンが消えた: %q", data)
+	}
+	// 削除したメンバーのアイコンは消える
+	if _, err := ReplaceMembers(db, []Member{{ID: b.ID, Name: "A"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := MemberIcon(db, a.ID); !errors.Is(err, ErrMemberNotFound) {
+		t.Fatalf("削除したメンバーのアイコンが残っている: %v", err)
+	}
+}
