@@ -1264,3 +1264,54 @@ document.getElementById('import-open').addEventListener('click', () => {
 });
 document.getElementById('import-cancel').addEventListener('click', () => importDialog.close());
 document.getElementById('import-ok').addEventListener('click', runImport);
+
+// 分類インポート
+const catImportDialog = document.getElementById('cat-import-dialog');
+const catImportText = document.getElementById('cat-import-text');
+const catImportError = document.getElementById('cat-import-error');
+
+async function runCatImport() {
+  catImportError.textContent = '';
+  const seen = new Set(categories.map((c) => c.name));
+  const added = [];
+  for (const line of catImportText.value.split('\n')) {
+    const name = line.trim();
+    if (name === '' || seen.has(name)) continue;
+    seen.add(name);
+    added.push({ name, description: '' });
+  }
+  if (added.length === 0) {
+    catImportError.textContent = '追加する分類がありません';
+    return;
+  }
+  const body = categories.map((c) => ({ id: c.id, name: c.name, description: c.description })).concat(added);
+  try {
+    const res = await fetch('/api/categories', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    categories = await res.json();
+    updateCatColWidth();
+  } catch (e) {
+    catImportError.textContent = 'インポートに失敗しました: ' + e.message;
+    return;
+  }
+  catImportDialog.close();
+  try {
+    await loadTransactions();
+    statusEl.textContent = '';
+  } catch (e) {
+    statusEl.textContent = '読み込みに失敗しました: ' + e.message;
+  }
+}
+
+document.getElementById('cat-import-open').addEventListener('click', () => {
+  catImportText.value = '';
+  catImportError.textContent = '';
+  catImportDialog.showModal();
+  catImportText.focus();
+});
+document.getElementById('cat-import-cancel').addEventListener('click', () => catImportDialog.close());
+document.getElementById('cat-import-ok').addEventListener('click', runCatImport);

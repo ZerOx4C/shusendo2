@@ -17,7 +17,8 @@
     <button type="button" id="month-prev" class="hdr-btn ti ti-chevron-left" title="前月"></button>
     <input type="month" id="month-picker">
     <button type="button" id="month-next" class="hdr-btn ti ti-chevron-right" title="翌月"></button>
-    <button type="button" id="import-open" class="import-btn">インポート</button>
+    <button type="button" id="cat-import-open" class="import-btn">分類インポート</button>
+    <button type="button" id="import-open" class="import-btn">取引インポート</button>
   </div>
   <div id="scroller">
     <table>
@@ -68,6 +69,15 @@
     <div class="dlg-buttons">
       <button type="button" id="import-cancel">キャンセル</button>
       <button type="button" id="import-ok" class="primary">インポート</button>
+    </div>
+  </dialog>
+  <dialog id="cat-import-dialog">
+    <h2>分類のインポート</h2>
+    <textarea id="cat-import-text" spellcheck="false" placeholder="分類名を改行区切りで入力"></textarea>
+    <p id="cat-import-error" class="dlg-error"></p>
+    <div class="dlg-buttons">
+      <button type="button" id="cat-import-cancel">キャンセル</button>
+      <button type="button" id="cat-import-ok" class="primary">インポート</button>
     </div>
   </dialog>
   <script src="app.js"></script>
