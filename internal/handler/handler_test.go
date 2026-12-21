@@ -407,3 +407,40 @@ func TestMemberIconAPI(t *testing.T) {
 		t.Fatal("失敗した設定でアイコンが変わった")
 	}
 }
+
+// 計上月は追加・更新で保存され一覧で返る。形式が不正なら400で、何も変わらない。
+func TestTransactionAccountMonthAPI(t *testing.T) {
+	h := newTestHandler(t)
+
+	rec := do(h, "POST", "/api/transactions", `{"accountMonth":"2026-02"}`)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"accountMonth":"2026-02"`) {
+		t.Fatalf("計上月を指定して追加できない: %d %s", rec.Code, rec.Body.String())
+	}
+	var added store.Transaction
+	if err := json.Unmarshal(rec.Body.Bytes(), &added); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/transactions/" + jsonID(added.ID)
+	if rec := do(h, "PUT", path, `{"date":"2026-01-20","quantity":1,"accountMonth":"2026-03"}`); rec.Code != http.StatusOK {
+		t.Fatalf("更新できない: %d %s", rec.Code, rec.Body.String())
+	}
+
+	for _, m := range []string{"2026-1", "2026-13", "202603", "2026/03", "x"} {
+		body := `{"quantity":1,"accountMonth":"` + m + `"}`
+		if rec := do(h, "POST", "/api/transactions", body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s の追加で400にならない: %d", m, rec.Code)
+		}
+		if rec := do(h, "PUT", path, body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s の更新で400にならない: %d", m, rec.Code)
+		}
+	}
+
+	rec = do(h, "GET", "/api/transactions", "")
+	var list []store.Transaction
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Date != "2026-01-20" || list[0].AccountMonth != "2026-03" {
+		t.Fatalf("一覧が違う: %+v", list)
+	}
+}

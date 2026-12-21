@@ -472,7 +472,7 @@ function formatTotal(t) {
 }
 
 function newBlank() {
-  return { date: '', payee: '', purpose: '', category: '', unitPrice: 0, taxRate: 0, quantity: 1, note: '', payer: [], burden: defaultBurden() };
+  return { date: '', payee: '', purpose: '', category: '', unitPrice: 0, taxRate: 0, quantity: 1, note: '', payer: [], burden: defaultBurden(), accountMonth: '' };
 }
 
 function isEmpty(t) {
@@ -484,6 +484,7 @@ function isEmpty(t) {
 // 取引を追加して行を描画する
 function addRow(t) {
   if (t.taxRate === undefined) t.taxRate = 0;
+  if (t.accountMonth === undefined) t.accountMonth = '';
   if (t.category === undefined) t.category = '';
   if (!t.payer) t.payer = [];
   if (!t.burden) t.burden = defaultBurden();
@@ -527,10 +528,16 @@ function renderRow(t, placeholder = false) {
 
   const showStatus = (msg) => { statusEl.textContent = msg; };
 
+  // 取引を作る。計上月は作った時点で選択中の月にする(以後の PUT でもこの値を送る)
   const create = () => {
+    t.accountMonth = viewMonth;
     creating = (async () => {
       try {
-        const res = await fetch('/api/transactions', { method: 'POST' });
+        const res = await fetch('/api/transactions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accountMonth: t.accountMonth }),
+        });
         if (!res.ok) throw new Error(await res.text());
         t.id = (await res.json()).id;
         showStatus('');
@@ -773,6 +780,7 @@ async function loadTransactions() {
   for (const t of await res.json()) {
     if (t.taxRate === undefined) t.taxRate = 0;
     if (t.category === undefined) t.category = '';
+    if (t.accountMonth === undefined) t.accountMonth = '';
     if (!t.payer) t.payer = [];
     if (!t.burden) t.burden = defaultBurden();
     transactions.push(t);
@@ -790,7 +798,7 @@ let viewMonth = currentMonthStr();
 const monthPicker = document.getElementById('month-picker');
 monthPicker.value = viewMonth;
 
-// 選択月の取引と日付が空の取引だけ行を作り直し、末尾に空行を置く
+// 計上月が選択月の取引と計上月が空の取引だけ行を作り直し、末尾に空行を置く
 function renderRows() {
   // 未入力の空行は作り直すので取引から外す
   for (let i = transactions.length - 1; i >= 0; i--) {
@@ -799,7 +807,8 @@ function renderRows() {
   // 重要フィールド待ちで入力途中の行は残す(その行が末尾の入力行になる)
   const pending = transactions.some((t) => t.id === undefined);
   rowsEl.textContent = '';
-  const inMonth = (t) => t.date === '' || t.date.slice(0, 7) === viewMonth;
+  // 日付ではなく計上月で絞る。計上月が空の行(移行前からある日付が空の行と保存前の行)はどの月にも出す
+  const inMonth = (t) => t.accountMonth === '' || t.accountMonth === viewMonth;
   // ピン留めした組を先頭に置く。その月に同じ組の取引があればその行を、無ければプレースホルダー行を出す
   // (保存前の入力途中の行は末尾の入力行として残すので対象外)
   const placed = new Set();

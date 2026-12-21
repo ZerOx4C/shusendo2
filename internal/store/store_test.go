@@ -119,7 +119,7 @@ func TestOpenAddsTaxRateColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Transaction{ID: 1, Date: "2026-12-01", Payee: "店", Purpose: "食費", UnitPrice: 100, TaxRate: 0, Quantity: 2, Note: "メモ", Payer: []Share{}, Burden: household()}
+	want := Transaction{ID: 1, Date: "2026-12-01", Payee: "店", Purpose: "食費", UnitPrice: 100, TaxRate: 0, Quantity: 2, Note: "メモ", Payer: []Share{}, Burden: household(), AccountMonth: "2026-12"}
 	if len(list) != 1 || !reflect.DeepEqual(list[0], want) {
 		t.Fatalf("既存の行が違う: %+v", list)
 	}
@@ -201,7 +201,7 @@ func TestOpenAddsCategoryColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Transaction{ID: 1, Date: "2026-12-01", Payee: "店", Purpose: "食費", UnitPrice: 100, TaxRate: 8, Quantity: 2, Note: "メモ", Payer: []Share{}, Burden: household()}
+	want := Transaction{ID: 1, Date: "2026-12-01", Payee: "店", Purpose: "食費", UnitPrice: 100, TaxRate: 8, Quantity: 2, Note: "メモ", Payer: []Share{}, Burden: household(), AccountMonth: "2026-12"}
 	if len(list) != 1 || !reflect.DeepEqual(list[0], want) {
 		t.Fatalf("既存の行が違う: %+v", list)
 	}
@@ -620,5 +620,137 @@ func TestMemberIcon(t *testing.T) {
 	}
 	if _, _, err := MemberIcon(db, a.ID); !errors.Is(err, ErrMemberNotFound) {
 		t.Fatalf("削除したメンバーのアイコンが残っている: %v", err)
+	}
+}
+
+// 計上月は追加・更新で保存され、一覧で返る。空か YYYY-MM 以外は InvalidTransactionError になり何も変わらない。
+func TestTransactionAccountMonth(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	added, err := AddTransaction(db, Transaction{Date: "2026-01-31", AccountMonth: "2026-02"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added.AccountMonth != "2026-02" {
+		t.Fatalf("追加した計上月が違う: %+v", added)
+	}
+	empty, err := AddTransaction(db, Transaction{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].AccountMonth != "2026-02" || list[1].ID != empty.ID || list[1].AccountMonth != "" {
+		t.Fatalf("一覧の計上月が違う: %+v", list)
+	}
+
+	// 日付を変えても計上月はそのまま(全項目置き換えで送った値が入る)
+	added.Date = "2026-03-01"
+	if err := UpdateTransaction(db, added); err != nil {
+		t.Fatal(err)
+	}
+	empty.AccountMonth = "2025-12"
+	if err := UpdateTransaction(db, empty); err != nil {
+		t.Fatal(err)
+	}
+
+	var invalid *InvalidTransactionError
+	for _, m := range []string{"2026-2", "2026-13", "2026-00", "202602", "2026-02-01", "abcd-ef", " 2026-02"} {
+		if _, err := AddTransaction(db, Transaction{AccountMonth: m}); !errors.As(err, &invalid) {
+			t.Fatalf("%q の追加で InvalidTransactionError にならない: %v", m, err)
+		}
+		bad := added
+		bad.AccountMonth = m
+		if err := UpdateTransaction(db, bad); !errors.As(err, &invalid) {
+			t.Fatalf("%q の更新で InvalidTransactionError にならない: %v", m, err)
+		}
+	}
+
+	list, err = ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("件数が違う: %+v", list)
+	}
+	got := map[int64]Transaction{list[0].ID: list[0], list[1].ID: list[1]}
+	if got[added.ID].Date != "2026-03-01" || got[added.ID].AccountMonth != "2026-02" || got[empty.ID].AccountMonth != "2025-12" {
+		t.Fatalf("更新内容が違う: %+v", list)
+	}
+}
+
+// account_month 列が無い古いDBを開くと列が足され、既存の行には日付の年月が入る(日付が空なら空)。
+// 開き直しても既存の値は上書きしない。
+func TestOpenAddsAccountMonthColumn(t *testing.T) {
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", filepath.Join(dir, DBFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE transactions (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		date       TEXT    NOT NULL DEFAULT '',
+		payee      TEXT    NOT NULL DEFAULT '',
+		purpose    TEXT    NOT NULL DEFAULT '',
+		unit_price INTEGER NOT NULL DEFAULT 0,
+		tax_rate   INTEGER NOT NULL DEFAULT 0,
+		quantity   INTEGER NOT NULL DEFAULT 1,
+		note       TEXT    NOT NULL DEFAULT '',
+		category   TEXT    NOT NULL DEFAULT '',
+		payer      TEXT    NOT NULL DEFAULT '[]',
+		burden     TEXT    NOT NULL DEFAULT '[{"memberId":0,"weight":1}]'
+	);
+	INSERT INTO transactions (date, payee) VALUES ('2026-01-15', 'A'), ('', 'B'), ('2025-12-31', 'C')`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, tr := range list {
+		got[tr.Payee] = tr.AccountMonth
+	}
+	want := map[string]string{"A": "2026-01", "B": "", "C": "2025-12"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("既存の行の計上月が違う: %v", got)
+	}
+
+	// 計上月を日付と違う月に変えて開き直しても、日付の年月で上書きされない
+	for _, tr := range list {
+		if tr.Payee == "A" {
+			tr.AccountMonth = "2026-02"
+			if err := UpdateTransaction(db, tr); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	db.Close()
+	db, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	list, err = ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tr := range list {
+		if tr.Payee == "A" && tr.AccountMonth != "2026-02" {
+			t.Fatalf("開き直して計上月が変わった: %+v", tr)
+		}
 	}
 }
