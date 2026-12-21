@@ -505,3 +505,11 @@ button:focus-visible {
   outline: 2px solid #2a6fdb;
   outline-offset: -1px;
 }
+
+/* 立替・負担の列は見出しもセルの中身も中央揃え(分類は左寄せのまま) */
+th.weight {
+  text-align: center;
+}
+td.weight .cat-cell {
+  justify-content: center;
+}

@@ -309,7 +309,7 @@ document.getElementById('weight-ok').addEventListener('click', () => { if (wOnOk
 // メンバー(負担は先頭に家計)と「詳細設定」を選ばせる。選んで値が変わったら onPick を呼ぶ
 function buildWeightCell(td, t, key, onPick) {
   const isBurden = key === 'burden';
-  td.className = 'category';
+  td.className = 'category weight';
   const cell = document.createElement('div');
   cell.className = 'cat-cell';
   cell.tabIndex = 0;
