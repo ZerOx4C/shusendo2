@@ -66,7 +66,9 @@ const prompt = `この画像は日本のレシート1枚です。次の項目を
 - date: 購入日を YYYY-MM-DD の形で。読めなければ空文字。
 - payee: 店名。
 - items: 購入した品目ごとの明細。purpose は品名、unitPrice は1個あたりの価格(円、整数)、quantity は個数(1以上の整数)。
-  値引きや割引は、その名前を purpose にし、unitPrice を負の数、quantity を1にした1行にする。
+  unitPrice の符号は purpose の意味で決める。
+  割引・値引き・クーポンなど支払いを減らすものは、その名前を purpose にし、unitPrice を負の数、quantity を1にした1行にする。
+  それ以外の購入した品目は、unitPrice を正の数にする。
   小計・合計・消費税・お預かり・お釣りは items に含めない。
 - taxExcluded: 品目の価格が税抜き(外税、税別)なら true、税込み(内税)なら false。
 - taxAmount: taxExcluded が true のとき、合計に加算される消費税の額(円、整数。税率ごとに分かれていれば合算)。false なら 0。`
