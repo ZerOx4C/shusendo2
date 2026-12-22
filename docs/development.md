@@ -26,6 +26,6 @@
 
 ## 動作確認
 
-- `make run` でDockerイメージをビルドして起動し、`http://localhost:8085/` を開く
+- `make run` で `compose.yaml` のアプリとOllama(レシート読み取り用)をビルド・起動し、`http://localhost:8085/` を開く
 - ホストの `data/` をコンテナの `/data` にマウントする(DBファイルがここにできる)
 - 終わったら Ctrl+C で止める

@@ -1,0 +1,36 @@
+# 開発用。make run で、アプリとレシート読み取り用のOllamaをまとめて起動する。
+services:
+  app:
+    build: .
+    image: shusendo2
+    ports:
+      - "${DEV_PORT:-8085}:8080"
+    environment:
+      SHUSENDO_OLLAMA_URL: http://ollama:11434
+      SHUSENDO_OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5vl:3b}
+    volumes:
+      - ./data:/data
+    depends_on:
+      - ollama
+
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - ollama:/root/.ollama
+
+  # モデルが無ければ取得して終了する。取得中もアプリは使える(レシート読み取りだけ失敗する)
+  ollama-pull:
+    image: ollama/ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      MODEL: ${OLLAMA_MODEL:-qwen2.5vl:3b}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until ollama list >/dev/null 2>&1; do sleep 1; done
+        ollama show "$$MODEL" >/dev/null 2>&1 || ollama pull "$$MODEL"
+    depends_on:
+      - ollama
+
+volumes:
+  ollama:

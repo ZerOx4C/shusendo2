@@ -15,7 +15,7 @@ go build ./...   # Goだけで確認する場合
 make run
 ```
 
-`http://localhost:8085/` を開く。`data/` にDBファイルができる。Ctrl+Cで止める。`make` でターゲット一覧を表示する。
+`http://localhost:8085/` を開く。`data/` にDBファイルができる。Ctrl+Cで止める。レシート読み取り用のOllamaも一緒に起動し、初回はモデル(約3GB)を取得する。取得が終わるまでレシート読み取りは失敗する。モデルは `make run OLLAMA_MODEL=qwen2.5vl:7b` のように変えられる。`make` でターゲット一覧を表示する。
 
 ## デプロイ
 
@@ -32,18 +32,19 @@ docker run -d --restart unless-stopped -v shusendo2-data:/data shusendo2
 | 名前 | 内容 |
 |---|---|
 | `SHUSENDO_DATA_DIR` | DBファイルを置くフォルダ。既定は `/data` |
-| `SHUSENDO_OLLAMA_URL` | レシート読み取りに使うOllamaの接続先(例: `http://192.168.1.10:11434`)。未設定ならレシート読み取りは使えない |
-| `SHUSENDO_OLLAMA_MODEL` | レシート読み取りに使うOllamaのモデル名(例: `qwen2.5vl:7b`)。未設定ならレシート読み取りは使えない |
+| `SHUSENDO_OLLAMA_URL` | レシート読み取りに使うOllamaの接続先(例: `http://ollama:11434`)。未設定ならレシート読み取りは使えない |
+| `SHUSENDO_OLLAMA_MODEL` | レシート読み取りに使うOllamaのモデル名(例: `qwen2.5vl:3b`)。未設定ならレシート読み取りは使えない |
 
 ## Ollamaの用意(レシート読み取り)
 
-1. LAN内のPCにOllamaを入れ、画像入力に対応したモデルを取得する(例: `ollama pull qwen2.5vl:7b`)。
-2. コンテナから届くよう、Ollamaを `OLLAMA_HOST=0.0.0.0` で待ち受けさせる(同じPCなら接続先は `http://host.docker.internal:11434` も使える。Linuxでは `--add-host=host.docker.internal:host-gateway` を付ける)。
-3. 環境変数を付けて起動する。
+`make run` ではOllamaも一緒に起動するので、用意は要らない。デプロイ先では、次のように同じDockerネットワークにOllamaのコンテナを置く。
 
 ```sh
-docker run -d --restart unless-stopped -v shusendo2-data:/data \
-  -e SHUSENDO_OLLAMA_URL=http://192.168.1.10:11434 -e SHUSENDO_OLLAMA_MODEL=qwen2.5vl:7b shusendo2
+docker network create shusendo2-net
+docker run -d --name ollama --restart unless-stopped --network shusendo2-net -v ollama:/root/.ollama ollama/ollama
+docker exec ollama ollama pull qwen2.5vl:3b
+docker run -d --restart unless-stopped --network shusendo2-net -v shusendo2-data:/data \
+  -e SHUSENDO_OLLAMA_URL=http://ollama:11434 -e SHUSENDO_OLLAMA_MODEL=qwen2.5vl:3b shusendo2
 ```
 
-読み取りはモデルとPCの性能によって1枚に数十秒〜数分かかる。
+モデルは画像入力に対応したものを使う。`qwen2.5vl:7b` のような大きいモデルは、メモリを多く使い、時間もかかる。読み取りにかかる時間は、モデルとPCの性能によって変わる。
