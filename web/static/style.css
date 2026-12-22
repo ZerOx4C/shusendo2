@@ -197,12 +197,12 @@ td input:focus {
   outline-offset: -2px;
   background: transparent;
 }
-td.date {
+td.date, .rc-date .date {
   position: relative;
   display: flex;
   align-items: center;
 }
-td.date button {
+td.date button, .rc-date .date button {
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -212,10 +212,10 @@ td.date button {
   font-size: 1rem;
   color: #555;
 }
-td.date button:hover {
+td.date button:hover, .rc-date .date button:hover {
   background: #e8e8e8;
 }
-td.date input.picker {
+td.date input.picker, .rc-date .date input.picker {
   position: absolute;
   left: 0;
   bottom: 0;
@@ -939,30 +939,36 @@ td.weight .cat-cell {
   white-space: nowrap;
 }
 .rc-table td {
-  padding: 0.15rem;
+  padding: 0;
 }
-.rc-table td.category {
-  min-width: 8rem;
-  border: 1px solid #999;
-  border-radius: 6px;
-}
-.rc-table input {
-  box-sizing: border-box;
+.rc-table td input {
   width: 100%;
-  padding: 0.4rem 0.5rem;
+}
+.rc-table td.num input {
+  text-align: right;
+}
+.rc-date {
   border: 1px solid #999;
   border-radius: 6px;
+  background: #fff;
+}
+.rc-date .date {
+  width: 11rem;
+}
+.rc-date input[type=text] {
+  box-sizing: border-box;
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  padding: 0.4rem 0.5rem;
   font: inherit;
+  background: transparent;
 }
-.rc-table input.num {
-  width: 6rem;
-  text-align: right;
+.rc-total {
+  margin-left: auto;
+  font-weight: bold;
+  white-space: nowrap;
 }
-.rc-table input.qty {
-  width: 4rem;
-  text-align: right;
-}
-.rc-table .rc-del,
 .rc-add {
   font: inherit;
   padding: 0.35rem 0.6rem;

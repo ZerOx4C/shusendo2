@@ -121,6 +121,44 @@ function guessCategory(t) {
   return best;
 }
 
+// 日付セルを作る。テキスト入力(parseDate で解釈、解釈できなければ元に戻す)と、
+// カレンダーボタンから開く date ピッカー。値が変わったら set を呼ぶ
+function buildDateCell(td, get, set) {
+  td.className = 'date';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.value = get();
+  input.setAttribute('aria-label', '日付');
+  input.addEventListener('focus', () => input.select());
+  const picker = document.createElement('input');
+  picker.type = 'date';
+  picker.className = 'picker';
+  picker.tabIndex = -1;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ti ti-calendar';
+  btn.tabIndex = -1;
+  btn.addEventListener('click', () => {
+    picker.value = get();
+    if (picker.showPicker) picker.showPicker();
+  });
+  picker.addEventListener('change', () => {
+    if (!picker.value) return;
+    input.value = picker.value;
+    set(picker.value);
+  });
+  input.addEventListener('change', () => {
+    const v = input.value.trim() === '' ? '' : parseDate(input.value);
+    if (v === null) {
+      input.value = get();
+      return;
+    }
+    input.value = v;
+    set(v);
+  });
+  td.append(btn, input, picker);
+}
+
 // 分類セルを作る。自由入力にせず、フォーカスでポップアップメニューを開いて選ばせる。
 // 選んで値が変わったら onPick を呼ぶ。表示を更新する関数を返す
 function buildCategoryCell(td, t, onPick) {
@@ -666,42 +704,11 @@ function renderRow(t, placeholder = false) {
       continue;
     }
     if (f.type === 'date') {
-      td.className = 'date';
-      const input = document.createElement('input');
-      input.type = 'text';
-      input.value = t.date;
-      input.addEventListener('focus', () => input.select());
-      const picker = document.createElement('input');
-      picker.type = 'date';
-      picker.className = 'picker';
-      picker.tabIndex = -1;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ti ti-calendar';
-      btn.tabIndex = -1;
-      btn.addEventListener('click', () => {
-        picker.value = t.date;
-        if (picker.showPicker) picker.showPicker();
-      });
-      picker.addEventListener('change', () => {
-        if (!picker.value) return;
-        t.date = picker.value;
-        input.value = t.date;
-        activate();
-        save();
-      });
-      input.addEventListener('change', () => {
-        const v = input.value.trim() === '' ? '' : parseDate(input.value);
-        if (v === null) {
-          input.value = t.date;
-          return;
-        }
-        input.value = v;
+      buildDateCell(td, () => t.date, (v) => {
         t.date = v;
         activate();
         save();
       });
-      td.append(btn, input, picker);
       tr.appendChild(td);
       continue;
     }
@@ -1654,10 +1661,9 @@ let receiptCur = null; // 確認中のレシート(編集中の内容)
 
 function newReceiptRow(it) {
   const r = {
-    purpose: (it && it.purpose) || '', category: '',
+    purpose: (it && it.purpose) || '',
     unitPrice: (it && it.unitPrice) || 0, quantity: (it && it.quantity) || 1,
   };
-  r.category = guessCategory(r);
   return r;
 }
 
@@ -1683,7 +1689,12 @@ function renderReceipt() {
     l.append(text, el);
     return l;
   };
-  head.appendChild(lbl('日付', mkInput('date', rc.date, '', (v) => { rc.date = v; }, '日付')));
+  const dateBox = document.createElement('div');
+  dateBox.className = 'rc-date';
+  const dateTd = document.createElement('div');
+  buildDateCell(dateTd, () => rc.date, (v) => { rc.date = v; });
+  dateBox.appendChild(dateTd);
+  head.appendChild(lbl('日付', dateBox));
   head.appendChild(lbl('取引先', mkInput('text', rc.payee, '', (v) => { rc.payee = v; }, '取引先')));
   for (const key of ['payer', 'burden']) {
     const box = document.createElement('div');
@@ -1693,6 +1704,14 @@ function renderReceipt() {
     buildWeightCell(inner, rc, key, () => {});
     head.appendChild(lbl(key === 'payer' ? '立替' : '負担', box));
   }
+  const totalEl = document.createElement('div');
+  totalEl.className = 'rc-total';
+  const showTotal = () => {
+    const sum = rc.items.reduce((a, it) => a + it.unitPrice * it.quantity, 0);
+    totalEl.textContent = '総額 ¥' + sum.toLocaleString('ja-JP');
+  };
+  showTotal();
+  head.appendChild(totalEl);
   receiptView.appendChild(head);
 
   const wrap = document.createElement('div');
@@ -1700,7 +1719,7 @@ function renderReceipt() {
   const table = document.createElement('table');
   table.className = 'rc-table';
   const hr = table.createTHead().insertRow();
-  for (const h of ['用途', '分類', '単価', '件数', '']) {
+  for (const h of ['用途', '単価', '件数', '']) {
     const th = document.createElement('th');
     th.textContent = h;
     hr.appendChild(th);
@@ -1708,33 +1727,26 @@ function renderReceipt() {
   const tb = table.createTBody();
   for (const it of rc.items) {
     const tr = tb.insertRow();
-    // 用途を直したら、分類が未設定か直前の推定のままのときだけ推定し直す
-    let guessed = it.category;
-    let renderCat = () => {};
     const td1 = tr.insertCell();
-    td1.appendChild(mkInput('text', it.purpose, '', (v) => {
-      it.purpose = v;
-      if (it.category === guessed) {
-        guessed = guessCategory(it);
-        it.category = guessed;
-        renderCat();
-      }
-    }, '用途'));
-    const td2 = tr.insertCell();
-    renderCat = buildCategoryCell(td2, it, () => { guessed = null; });
-    renderCat();
+    td1.appendChild(mkInput('text', it.purpose, '', (v) => { it.purpose = v; }, '用途'));
     const intOf = (v) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? n : 0; };
-    tr.insertCell().appendChild(mkInput('number', String(it.unitPrice), 'num', (v) => { it.unitPrice = intOf(v); }, '単価'));
-    tr.insertCell().appendChild(mkInput('number', String(it.quantity), 'qty', (v) => { it.quantity = intOf(v); }, '件数'));
+    const tdP = tr.insertCell();
+    tdP.className = 'num';
+    tdP.appendChild(mkInput('number', String(it.unitPrice), 'num', (v) => { it.unitPrice = intOf(v); showTotal(); }, '単価'));
+    const tdQ = tr.insertCell();
+    tdQ.className = 'num';
+    tdQ.appendChild(mkInput('number', String(it.quantity), 'qty', (v) => { it.quantity = intOf(v); showTotal(); }, '件数'));
     const del = document.createElement('button');
     del.type = 'button';
-    del.className = 'rc-del ti ti-trash';
+    del.className = 'ti ti-trash';
     del.title = '行を削除';
     del.addEventListener('click', () => {
       rc.items.splice(rc.items.indexOf(it), 1);
       renderReceipt();
     });
-    tr.insertCell().appendChild(del);
+    const tdD = tr.insertCell();
+    tdD.className = 'del';
+    tdD.appendChild(del);
   }
   wrap.appendChild(table);
   receiptView.appendChild(wrap);
@@ -1882,7 +1894,7 @@ async function runReceiptImport() {
   const rc = receiptCur;
   const list = rc.items.map((it) => ({
     date: rc.date, payee: rc.payee, purpose: it.purpose, unitPrice: it.unitPrice, taxRate: 0,
-    quantity: it.quantity, note: '', category: it.category,
+    quantity: it.quantity, note: '', category: guessCategory({ purpose: it.purpose }),
     payer: rc.payer, burden: rc.burden, accountMonth: viewMonth,
   }));
   if (list.length === 0) {
