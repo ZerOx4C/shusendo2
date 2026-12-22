@@ -930,8 +930,13 @@ const catError = document.getElementById('cat-error');
 let catDraft = [];
 
 function addCatRow(c) {
-  const row = document.createElement('div');
-  row.className = 'cat-row';
+  const row = document.createElement('li');
+  row.className = 'cat-trow';
+  const grip = document.createElement('button');
+  grip.type = 'button';
+  grip.className = 'cat-grip ti ti-grip-vertical';
+  const gripSlot = document.createElement('span');
+  gripSlot.className = 'grip-slot';
   const name = document.createElement('input');
   name.type = 'text';
   name.placeholder = '分類名';
@@ -946,18 +951,30 @@ function addCatRow(c) {
   del.title = '削除';
   const delSlot = document.createElement('span');
   delSlot.className = 'del-slot';
+  const setGripLabel = () => {
+    const label = '「' + name.value + '」を動かす';
+    grip.title = label;
+    grip.setAttribute('aria-label', label);
+  };
+  setGripLabel();
   const isBlank = c.id === undefined && c.name === '' && c.description === '';
+  // 末尾の空行は掴む部分と削除ボタンを出さない(動かせず、ほかの行もその下へは入らない)
   let active = !isBlank;
-  if (active) delSlot.appendChild(del);
-  row.append(name, desc, delSlot);
+  if (active) {
+    gripSlot.appendChild(grip);
+    delSlot.appendChild(del);
+  }
+  row.append(gripSlot, name, desc, delSlot);
   catList.appendChild(row);
   catDraft.push(c);
 
   row.addEventListener('input', () => {
     c.name = name.value;
     c.description = desc.value;
+    setGripLabel();
     if (!active) {
       active = true;
+      gripSlot.appendChild(grip);
       delSlot.appendChild(del);
       addCatRow({ name: '', description: '' });
     }
@@ -966,9 +983,128 @@ function addCatRow(c) {
     row.remove();
     catDraft.splice(catDraft.indexOf(c), 1);
   });
+  grip.addEventListener('pointerdown', (e) => startCatDrag(e, row, grip));
+  grip.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    if (catDrag) return;
+    const rows = [...catList.children];
+    const i = rows.indexOf(row);
+    // 掴んだ行は DOM から外さず隣の行を動かす(フォーカスを保つため)。末尾の空行とは入れ替えない
+    const j = e.key === 'ArrowUp' ? i - 1 : i + 1;
+    if (j < 0 || j >= rows.length - 1) return;
+    if (j < i) catList.insertBefore(rows[j], row.nextSibling);
+    else catList.insertBefore(rows[j], row);
+    [catDraft[i], catDraft[j]] = [catDraft[j], catDraft[i]];
+    row.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+// 分類の行のドラッグ中の状態。ドラッグ中でなければ null
+let catDrag = null;
+
+// 掴む部分の pointerdown でドラッグを始める。動かす間は transform だけを変え、
+// 離したときに1回だけ DOM と catDraft の順を入れ替える
+function startCatDrag(e, row, grip) {
+  if (catDrag || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  e.preventDefault();
+  grip.focus();
+  const all = [...catList.children];
+  const rows = all.slice(0, -1); // 末尾の空行は動かさない
+  const from = rows.indexOf(row);
+  if (from < 0) return;
+  const listTop = () => catList.getBoundingClientRect().top - catList.clientTop;
+  const contentY = (clientY) => clientY - listTop() + catList.scrollTop;
+  const tops = rows.map((r) => r.offsetTop);
+  const mids = rows.map((r, i) => tops[i] + r.offsetHeight / 2);
+  const h = row.offsetHeight;
+  const minDy = tops[0] - tops[from];
+  const maxDy = tops[rows.length - 1] + rows[rows.length - 1].offsetHeight - h - tops[from];
+  const d = {
+    pointerId: e.pointerId,
+    clientY: e.clientY,
+    startY: contentY(e.clientY),
+    to: from,
+    raf: 0,
+  };
+  catDrag = d;
+  grip.setPointerCapture(e.pointerId);
+  catList.classList.add('dragging');
+  row.classList.add('lifted');
+
+  const update = () => {
+    const dy = Math.min(maxDy, Math.max(minDy, contentY(d.clientY) - d.startY));
+    row.style.transform = `translateY(${dy}px)`;
+    const center = mids[from] + dy;
+    let to = from;
+    while (to > 0 && center < mids[to - 1]) to--;
+    while (to < rows.length - 1 && center > mids[to + 1]) to++;
+    d.to = to;
+    rows.forEach((r, i) => {
+      if (i === from) return;
+      let shift = 0;
+      if (from < to && i > from && i <= to) shift = -h;
+      if (to < from && i >= to && i < from) shift = h;
+      r.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  };
+  // 一覧の上端・下端に近づけたら自動でスクロールする
+  const autoScroll = () => {
+    d.raf = 0;
+    const rect = catList.getBoundingClientRect();
+    const edge = Math.min(40, rect.height / 4);
+    let v = 0;
+    if (d.clientY < rect.top + edge) v = -Math.ceil((rect.top + edge - d.clientY) / 4);
+    else if (d.clientY > rect.bottom - edge) v = Math.ceil((d.clientY - (rect.bottom - edge)) / 4);
+    if (v === 0) return;
+    const before = catList.scrollTop;
+    catList.scrollTop += Math.max(-20, Math.min(20, v));
+    if (catList.scrollTop !== before) update();
+    d.raf = requestAnimationFrame(autoScroll);
+  };
+  const onMove = (ev) => {
+    if (ev.pointerId !== d.pointerId) return;
+    d.clientY = ev.clientY;
+    update();
+    if (!d.raf) d.raf = requestAnimationFrame(autoScroll);
+  };
+  const finish = (commit) => {
+    if (catDrag !== d) return;
+    catDrag = null;
+    if (d.raf) cancelAnimationFrame(d.raf);
+    grip.removeEventListener('pointermove', onMove);
+    grip.removeEventListener('pointerup', onUp);
+    grip.removeEventListener('pointercancel', onCancel);
+    grip.removeEventListener('lostpointercapture', onCancel);
+    // transition を外してから transform を戻すので、入れ替え後の位置へ動いて見えない
+    catList.classList.remove('dragging');
+    row.classList.remove('lifted');
+    for (const r of rows) r.style.transform = '';
+    if (commit && d.to !== from) {
+      catList.insertBefore(row, d.to > from ? rows[d.to].nextSibling : rows[d.to]);
+      const [c] = catDraft.splice(from, 1);
+      catDraft.splice(d.to, 0, c);
+      grip.focus();
+    }
+  };
+  const onUp = (ev) => {
+    if (ev.pointerId !== d.pointerId) return;
+    d.clientY = ev.clientY;
+    update();
+    finish(true);
+  };
+  const onCancel = (ev) => {
+    if (ev.pointerId !== d.pointerId) return;
+    finish(false);
+  };
+  grip.addEventListener('pointermove', onMove);
+  grip.addEventListener('pointerup', onUp);
+  grip.addEventListener('pointercancel', onCancel);
+  grip.addEventListener('lostpointercapture', onCancel);
 }
 
 function openCatDialog() {
+  catDrag = null;
   catList.textContent = '';
   catError.textContent = '';
   catDraft = [];

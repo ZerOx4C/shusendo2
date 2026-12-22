@@ -485,6 +485,118 @@ button:focus-visible {
 .cat-row .del-slot button:hover {
   background: #fbecee;
 }
+/* 分類設定の一覧。文字は small を基準にし、行を枠で囲んだ表の見た目にする。
+   .cat-row(メンバー設定と共有)は使わず、ここで別に書く */
+#cat-dialog {
+  font-size: small;
+}
+#cat-dialog .dlg-error {
+  font-size: 0.9em;
+}
+#cat-list {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid #999;
+  border-radius: 8px;
+}
+.cat-trow {
+  display: flex;
+  background: #fff;
+}
+.cat-trow + .cat-trow {
+  border-top: 1px solid #ddd;
+}
+.cat-trow > * + * {
+  border-left: 1px solid #ddd;
+}
+.cat-trow input {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+  padding: 0.4em 0.5em;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+}
+.cat-trow input:nth-child(2) {
+  flex: 1;
+}
+.cat-trow input:nth-child(3) {
+  flex: 2;
+}
+.cat-trow input:focus {
+  outline: 2px solid #2a6fdb;
+  outline-offset: -2px;
+}
+.cat-trow .grip-slot,
+.cat-trow .del-slot {
+  flex: none;
+  display: flex;
+  width: 2.2em;
+}
+.cat-trow .grip-slot button,
+.cat-trow .del-slot button {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  font-size: 1.15em;
+}
+.cat-trow .grip-slot button {
+  color: #888;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.cat-trow .grip-slot button:hover {
+  background: #eee;
+}
+.cat-trow .del-slot button {
+  color: #b00020;
+}
+.cat-trow .del-slot button:hover {
+  background: #fbecee;
+}
+.cat-trow .grip-slot button:focus-visible,
+.cat-trow .del-slot button:focus-visible {
+  outline: 2px solid #2a6fdb;
+  outline-offset: -2px;
+}
+.cat-trow button > .ti,
+.cat-trow button.ti {
+  margin-right: 0;
+}
+/* 表の四隅のボタンは外枠の角丸に合わせる */
+.cat-trow:first-child .grip-slot button {
+  border-top-left-radius: 7px;
+}
+.cat-trow:first-child .del-slot button {
+  border-top-right-radius: 7px;
+}
+.cat-trow:last-child .grip-slot button {
+  border-bottom-left-radius: 7px;
+}
+.cat-trow:last-child .del-slot button {
+  border-bottom-right-radius: 7px;
+}
+/* ドラッグ中。掴んだ行は影を付けて浮かせ、ほかの行は短い transition でよける */
+#cat-list.dragging .cat-trow.lifted {
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+}
+#cat-list.dragging .cat-trow.lifted .grip-slot button {
+  cursor: grabbing;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #cat-list.dragging .cat-trow:not(.lifted) {
+    transition: transform 150ms ease;
+  }
+}
 /* メンバー設定の行。先頭にアイコンのボタンを置く */
 .mem-row {
   align-items: center;
