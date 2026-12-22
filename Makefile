@@ -9,5 +9,4 @@ help: ## ターゲット一覧を表示する
 run: ## DockerでビルドしてOllamaと一緒に起動する(Ctrl+Cで停止)
 	docker compose build app
 	-docker compose run --rm ollama-pull
-	@echo "Open URL: http://localhost:$(DEV_PORT)/"
 	docker compose up --attach app app ollama

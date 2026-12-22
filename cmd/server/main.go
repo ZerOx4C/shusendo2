@@ -32,5 +32,8 @@ func main() {
 	}
 
 	log.Printf("待ち受け開始 %s (データ: %s)", cfg.Addr, cfg.DataDir)
+	if cfg.OpenURL != "" {
+		log.Printf("Open URL: %s", cfg.OpenURL)
+	}
 	log.Fatal(http.ListenAndServe(cfg.Addr, h))
 }

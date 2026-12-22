@@ -6,6 +6,7 @@ services:
     ports:
       - "${DEV_PORT:-8085}:8080"
     environment:
+      SHUSENDO_OPEN_URL: http://localhost:${DEV_PORT:-8085}/
       SHUSENDO_OLLAMA_URL: http://ollama:11434
       SHUSENDO_OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5vl:3b}
     volumes:

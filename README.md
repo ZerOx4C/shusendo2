@@ -32,6 +32,7 @@ docker run -d --restart unless-stopped -v shusendo2-data:/data shusendo2
 | 名前 | 内容 |
 |---|---|
 | `SHUSENDO_DATA_DIR` | DBファイルを置くフォルダ。既定は `/data` |
+| `SHUSENDO_OPEN_URL` | 起動時のログに出す、ブラウザで開くURL。未設定なら出さない |
 | `SHUSENDO_OLLAMA_URL` | レシート読み取りに使うOllamaの接続先(例: `http://ollama:11434`)。未設定ならレシート読み取りは使えない |
 | `SHUSENDO_OLLAMA_MODEL` | レシート読み取りに使うOllamaのモデル名(例: `qwen2.5vl:3b`)。未設定ならレシート読み取りは使えない |
 
