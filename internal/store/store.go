@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS categories (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
 	name        TEXT    NOT NULL UNIQUE,
 	description TEXT    NOT NULL DEFAULT '',
-	sort_order  INTEGER NOT NULL DEFAULT 0
+	sort_order  INTEGER NOT NULL DEFAULT 0,
+	icon        TEXT    NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS members (
 	id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -206,6 +207,10 @@ func migrate(db *sql.DB) error {
 		if _, err := db.Exec(`UPDATE transactions SET account_month = substr(date, 1, 7) WHERE date <> ''`); err != nil {
 			return err
 		}
+	}
+	// 分類のアイコン名。既存の分類はアイコンなし(空文字)になる
+	if err := addColumns(db, "categories", []struct{ name, def string }{{"icon", "TEXT NOT NULL DEFAULT ''"}}); err != nil {
+		return err
 	}
 	// メンバーのアイコン。既存のメンバーはアイコン未設定(NULL)になる
 	memberColumns := []struct{ name, def string }{
@@ -392,7 +397,11 @@ type Category struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Icon        string `json:"icon"` // Tabler Iconsのアイコン名(空ならアイコンなし)
 }
+
+// iconNameRe はアイコン名として許す形(空、または英小文字・数字・ハイフンのみ)。
+var iconNameRe = regexp.MustCompile(`^[a-z0-9-]*$`)
 
 // InvalidCategoriesError は分類の一覧の内容が不正なことを表す。
 type InvalidCategoriesError struct {
@@ -405,7 +414,7 @@ func (e *InvalidCategoriesError) Error() string {
 
 // ListCategories は分類を表示順で返す。
 func ListCategories(db *sql.DB) ([]Category, error) {
-	rows, err := db.Query(`SELECT id, name, description FROM categories ORDER BY sort_order, id`)
+	rows, err := db.Query(`SELECT id, name, description, icon FROM categories ORDER BY sort_order, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -413,7 +422,7 @@ func ListCategories(db *sql.DB) ([]Category, error) {
 	list := []Category{}
 	for rows.Next() {
 		var c Category
-		if err := rows.Scan(&c.ID, &c.Name, &c.Description); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Description, &c.Icon); err != nil {
 			return nil, err
 		}
 		list = append(list, c)
@@ -432,7 +441,11 @@ func ReplaceCategories(db *sql.DB, list []Category) ([]Category, error) {
 	ids := map[int64]bool{}
 	for i := range list {
 		list[i].Name = strings.TrimSpace(list[i].Name)
+		list[i].Icon = strings.TrimSpace(list[i].Icon)
 		c := list[i]
+		if !iconNameRe.MatchString(c.Icon) {
+			return nil, &InvalidCategoriesError{Reason: "アイコン名が不正: " + c.Icon}
+		}
 		if c.Name == "" {
 			return nil, &InvalidCategoriesError{Reason: "名前が空の分類がある"}
 		}
@@ -508,8 +521,8 @@ func ReplaceCategories(db *sql.DB, list []Category) ([]Category, error) {
 		if c.ID != 0 {
 			id = c.ID
 		}
-		if _, err := tx.Exec(`INSERT INTO categories (id, name, description, sort_order) VALUES (?, ?, ?, ?)`,
-			id, c.Name, c.Description, i); err != nil {
+		if _, err := tx.Exec(`INSERT INTO categories (id, name, description, sort_order, icon) VALUES (?, ?, ?, ?, ?)`,
+			id, c.Name, c.Description, i, c.Icon); err != nil {
 			return nil, err
 		}
 	}

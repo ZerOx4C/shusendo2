@@ -224,6 +224,18 @@ func TestCategoriesAPI(t *testing.T) {
 		t.Fatalf("置き換え後の一覧が違う: %+v", list)
 	}
 
+	rec = do(h, "PUT", "/api/categories", `[{"name":"食費","icon":" shopping-cart "}]`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"icon":"shopping-cart"`) {
+		t.Fatalf("アイコンを保存できない: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(h, "PUT", "/api/categories", `[{"name":"食費","description":"食べ物"},{"name":"日用品"}]`)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "shopping-cart") {
+		t.Fatalf("アイコン省略で空にならない: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+
 	// 食費を使う取引を作り、食費を改名・日用品を削除する
 	rec = do(h, "POST", "/api/transactions", `{"category":"食費"}`)
 	var tr store.Transaction
@@ -263,7 +275,7 @@ func TestCategoriesAPI(t *testing.T) {
 	}
 
 	// 異常系
-	for _, b := range []string{`[{"name":""}]`, `[{"name":"A"},{"name":"A"}]`, `[{"id":9999,"name":"A"}]`, `{`, `null`, `{"name":"A"}`} {
+	for _, b := range []string{`[{"name":""}]`, `[{"name":"A","icon":"Bad Icon"}]`, `[{"name":"A"},{"name":"A"}]`, `[{"id":9999,"name":"A"}]`, `{`, `null`, `{"name":"A"}`} {
 		if rec := do(h, "PUT", "/api/categories", b); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: 400にならない: %d", b, rec.Code)
 		}

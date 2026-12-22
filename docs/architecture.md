@@ -40,11 +40,11 @@
 - 既定値は、立替が未設定(空の配列)、負担が家計のみ(`[{"memberId":0,"weight":1}]`)。`POST`/`PUT` で省略(または `null`)した項目は既定値になる。立替の空の配列は未設定として受け付ける。
 - 重みが0以下、同じ `memberId` の重複、負の `memberId`、立替の家計(`0`)、空の負担の配列は `400` で、何も変えない。メンバーが存在するかは確かめないので、削除済みメンバーの `id` が残っていても読み書きできる。
 
-分類のJSONは `{"id":1,"name":"食費","description":""}` の形。`PUT /api/categories` の本文は分類設定で決定した一覧全体の配列で、並び順がそのまま表示順になる。
+分類のJSONは `{"id":1,"name":"食費","description":"","icon":""}` の形。`icon` はTabler Iconsのアイコン名(例: `shopping-cart`)で、空文字はアイコンなし。`PUT` で省略すると空文字。`PUT /api/categories` の本文は分類設定で決定した一覧全体の配列で、並び順がそのまま表示順になる。
 
 - `id` が0(省略)の分類は新規に追加し、既存の `id` はその分類の更新として扱う。配列に無い既存の分類は削除する。
 - 名前を変えた分類は、旧名を使っている取引の `category` を新しい名前に置き換える(入れ替えも可)。削除した分類を使っている取引はそのままにする。分類の置き換えと取引の置換は1つのDBトランザクションで行う。
-- 名前は前後の空白を除いて保存する。名前が空、名前の重複、`id` の重複、存在しない `id`、配列でない本文(`null` を含む)は `400` で、何も変えない。空の配列なら全分類を削除する。
+- 名前は前後の空白を除いて保存する。名前が空、名前の重複、英小文字・数字・ハイフン以外を含む `icon`(前後の空白は除く。アイコン一覧との照合はしない)、`id` の重複、存在しない `id`、配列でない本文(`null` を含む)は `400` で、何も変えない。空の配列なら全分類を削除する。
 
 メンバーのJSONは `{"id":1,"name":"A","icon":"/api/members/1/icon?v=1"}` の形。`icon` はアイコン画像のURLで、未設定なら空文字。URLの `v` はアイコンを設定するたびに増える版で、画像を変えるとURLも変わる。`PUT /api/members` の本文は並び順がそのまま表示順になる(`icon` は無視する)。取引からは `id` で参照する前提なので、名前の変更で取引は書き換えない。
 
@@ -57,7 +57,7 @@
 
 ## 3. テーブル
 
-起動時に `CREATE TABLE IF NOT EXISTS` で作る。後から足した列(transactions の `tax_rate`、`category`、`payer`、`burden`、`account_month`、members の `icon`、`icon_type`、`icon_version`)が古いDBファイルに無ければ、起動時に `ALTER TABLE ... ADD COLUMN` で足す(既存の行は列の既定値になる。`payer` は未設定、`burden` は家計のみ、メンバーはアイコン未設定)。`account_month` を足したときは、既存の行に日付の年月(`substr(date,1,7)`)を入れる(日付が空の行は空のまま)。
+起動時に `CREATE TABLE IF NOT EXISTS` で作る。後から足した列(transactions の `tax_rate`、`category`、`payer`、`burden`、`account_month`、categories の `icon`、members の `icon`、`icon_type`、`icon_version`)が古いDBファイルに無ければ、起動時に `ALTER TABLE ... ADD COLUMN` で足す(既存の行は列の既定値になる。`payer` は未設定、`burden` は家計のみ、分類はアイコンなし、メンバーはアイコン未設定)。`account_month` を足したときは、既存の行に日付の年月(`substr(date,1,7)`)を入れる(日付が空の行は空のまま)。
 
 ### transactions(取引)
 
@@ -86,6 +86,7 @@
 | `name` | TEXT NOT NULL UNIQUE | 名前 |
 | `description` | TEXT NOT NULL DEFAULT '' | 説明 |
 | `sort_order` | INTEGER NOT NULL DEFAULT 0 | 表示順(昇順) |
+| `icon` | TEXT NOT NULL DEFAULT '' | Tabler Iconsのアイコン名(例: `shopping-cart`。空はアイコンなし) |
 
 ### members(メンバー)
 

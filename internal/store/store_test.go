@@ -244,7 +244,7 @@ func TestReplaceCategories(t *testing.T) {
 
 	list, err = ReplaceCategories(db, []Category{
 		{Name: " 食費 ", Description: "食べ物"},
-		{Name: "日用品"},
+		{Name: "日用品", Icon: " shopping-cart "},
 		{Name: "交通費"},
 		{Name: "娯楽"},
 	})
@@ -256,6 +256,9 @@ func TestReplaceCategories(t *testing.T) {
 	}
 	if list[0].ID == 0 || list[0].Description != "食べ物" {
 		t.Fatalf("追加した分類が違う: %+v", list[0])
+	}
+	if list[1].Icon != "shopping-cart" || list[0].Icon != "" {
+		t.Fatalf("アイコン名が違う: %+v", list)
 	}
 	food, daily, transport, fun := list[0], list[1], list[2], list[3]
 
@@ -303,6 +306,8 @@ func TestReplaceCategories(t *testing.T) {
 	// 不正な一覧はエラーで、内容は変わらない
 	bad := [][]Category{
 		{{Name: "  "}},
+		{{Name: "A", Icon: "Shopping Cart"}},
+		{{Name: "A", Icon: "a_b"}},
 		{{Name: "A"}, {Name: "A"}},
 		{{Name: "A"}, {Name: " A"}},
 		{{ID: 9999, Name: "A"}},
@@ -793,5 +798,34 @@ func TestAddTransactions(t *testing.T) {
 	list, err = ListTransactions(db)
 	if err != nil || len(list) != 2 {
 		t.Fatalf("不正な要素があるのに追加された: %+v %v", list, err)
+	}
+}
+
+// icon 列が無い古い categories テーブルを開くと列が足され、既存の分類はアイコンなしになる。
+func TestOpenAddsCategoryIconColumn(t *testing.T) {
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", filepath.Join(dir, DBFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE categories (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		name        TEXT    NOT NULL UNIQUE,
+		description TEXT    NOT NULL DEFAULT '',
+		sort_order  INTEGER NOT NULL DEFAULT 0
+	);
+	INSERT INTO categories (name) VALUES ('食費')`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	list, err := ListCategories(db)
+	if err != nil || len(list) != 1 || list[0].Name != "食費" || list[0].Icon != "" {
+		t.Fatalf("既存の分類が違う: %+v %v", list, err)
 	}
 }
