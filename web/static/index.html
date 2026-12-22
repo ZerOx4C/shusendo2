@@ -17,6 +17,8 @@
     <button type="button" id="month-prev" class="hdr-btn ti ti-chevron-left" title="前月"></button>
     <input type="month" id="month-picker">
     <button type="button" id="month-next" class="hdr-btn ti ti-chevron-right" title="翌月"></button>
+    <button type="button" id="receipt-open" class="import-btn">レシート取り込み</button>
+    <input type="file" id="receipt-file" accept="image/*,application/pdf" hidden>
     <button type="button" id="cat-import-open" class="import-btn">分類インポート</button>
     <button type="button" id="import-open" class="import-btn">取引インポート</button>
   </div>
@@ -83,6 +85,23 @@
     <div class="dlg-buttons">
       <button type="button" id="import-cancel">キャンセル</button>
       <button type="button" id="import-ok" class="primary">インポート</button>
+    </div>
+  </dialog>
+  <dialog id="receipt-dialog">
+    <h2>レシート取り込み</h2>
+    <p id="receipt-loading" class="rc-loading" hidden>読み取り中です。しばらくお待ちください…</p>
+    <div id="receipt-body" hidden>
+      <div class="rc-pager">
+        <button type="button" id="receipt-prev" class="hdr-btn ti ti-chevron-left" title="前のレシート"></button>
+        <span id="receipt-page"></span>
+        <button type="button" id="receipt-next" class="hdr-btn ti ti-chevron-right" title="次のレシート"></button>
+      </div>
+      <div id="receipt-view"></div>
+    </div>
+    <p id="receipt-error" class="dlg-error"></p>
+    <div class="dlg-buttons">
+      <button type="button" id="receipt-cancel">キャンセル</button>
+      <button type="button" id="receipt-ok" class="primary" disabled>反映</button>
     </div>
   </dialog>
   <dialog id="cat-import-dialog">

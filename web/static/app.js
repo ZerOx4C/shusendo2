@@ -1633,3 +1633,209 @@ document.getElementById('cat-import-open').addEventListener('click', () => {
 });
 document.getElementById('cat-import-cancel').addEventListener('click', () => catImportDialog.close());
 document.getElementById('cat-import-ok').addEventListener('click', runCatImport);
+
+
+// レシート取り込み
+const receiptDialog = document.getElementById('receipt-dialog');
+const receiptFile = document.getElementById('receipt-file');
+const receiptLoading = document.getElementById('receipt-loading');
+const receiptBody = document.getElementById('receipt-body');
+const receiptView = document.getElementById('receipt-view');
+const receiptPage = document.getElementById('receipt-page');
+const receiptError = document.getElementById('receipt-error');
+const receiptOk = document.getElementById('receipt-ok');
+let receiptList = [];
+let receiptIdx = 0;
+let receiptBusy = false;
+
+function newReceiptRow(it) {
+  const r = {
+    purpose: (it && it.purpose) || '', category: '',
+    unitPrice: (it && it.unitPrice) || 0, quantity: (it && it.quantity) || 1,
+  };
+  r.category = guessCategory(r);
+  return r;
+}
+
+function renderReceipt() {
+  receiptView.textContent = '';
+  receiptPage.textContent = receiptList.length === 0 ? '' : (receiptIdx + 1) + ' / ' + receiptList.length;
+  document.getElementById('receipt-prev').disabled = receiptIdx <= 0;
+  document.getElementById('receipt-next').disabled = receiptIdx >= receiptList.length - 1;
+  const rc = receiptList[receiptIdx];
+  if (!rc) return;
+
+  const mkInput = (type, value, cls, onInput, label) => {
+    const el = document.createElement('input');
+    el.type = type;
+    el.value = value;
+    if (cls) el.className = cls;
+    el.setAttribute('aria-label', label);
+    el.addEventListener('input', () => onInput(el.value));
+    return el;
+  };
+
+  const head = document.createElement('div');
+  head.className = 'rc-head';
+  const lbl = (text, el) => {
+    const l = document.createElement('label');
+    l.append(text, el);
+    return l;
+  };
+  head.appendChild(lbl('日付', mkInput('date', rc.date, '', (v) => { rc.date = v; }, '日付')));
+  head.appendChild(lbl('取引先', mkInput('text', rc.payee, '', (v) => { rc.payee = v; }, '取引先')));
+  for (const key of ['payer', 'burden']) {
+    const box = document.createElement('div');
+    box.className = 'rc-weight';
+    const inner = document.createElement('div');
+    box.appendChild(inner);
+    buildWeightCell(inner, rc, key, () => {});
+    head.appendChild(lbl(key === 'payer' ? '立替' : '負担', box));
+  }
+  receiptView.appendChild(head);
+
+  const wrap = document.createElement('div');
+  wrap.className = 'rc-scroll';
+  const table = document.createElement('table');
+  table.className = 'rc-table';
+  const hr = table.createTHead().insertRow();
+  for (const h of ['用途', '分類', '単価', '件数', '']) {
+    const th = document.createElement('th');
+    th.textContent = h;
+    hr.appendChild(th);
+  }
+  const tb = table.createTBody();
+  for (const it of rc.items) {
+    const tr = tb.insertRow();
+    // 用途を直したら、分類が未設定か直前の推定のままのときだけ推定し直す
+    let guessed = it.category;
+    let renderCat = () => {};
+    const td1 = tr.insertCell();
+    td1.appendChild(mkInput('text', it.purpose, '', (v) => {
+      it.purpose = v;
+      if (it.category === guessed) {
+        guessed = guessCategory(it);
+        it.category = guessed;
+        renderCat();
+      }
+    }, '用途'));
+    const td2 = tr.insertCell();
+    renderCat = buildCategoryCell(td2, it, () => { guessed = null; });
+    renderCat();
+    const intOf = (v) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? n : 0; };
+    tr.insertCell().appendChild(mkInput('number', String(it.unitPrice), 'num', (v) => { it.unitPrice = intOf(v); }, '単価'));
+    tr.insertCell().appendChild(mkInput('number', String(it.quantity), 'qty', (v) => { it.quantity = intOf(v); }, '件数'));
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'rc-del ti ti-trash';
+    del.title = '行を削除';
+    del.addEventListener('click', () => {
+      rc.items.splice(rc.items.indexOf(it), 1);
+      renderReceipt();
+    });
+    tr.insertCell().appendChild(del);
+  }
+  wrap.appendChild(table);
+  receiptView.appendChild(wrap);
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'rc-add';
+  add.textContent = '行を追加';
+  add.addEventListener('click', () => {
+    rc.items.push(newReceiptRow());
+    renderReceipt();
+  });
+  receiptView.appendChild(add);
+}
+
+async function readReceiptFile(file) {
+  receiptList = [];
+  receiptIdx = 0;
+  receiptError.textContent = '';
+  receiptBody.hidden = true;
+  receiptLoading.hidden = false;
+  receiptOk.disabled = true;
+  receiptBusy = true;
+  receiptDialog.showModal();
+  try {
+    const res = await fetch('/api/receipts/read', { method: 'POST', body: file });
+    if (!res.ok) throw new Error((await res.text()).trim());
+    const data = await res.json();
+    receiptList = (data.receipts || []).map((r) => ({
+      date: r.date || '', payee: r.payee || '',
+      payer: [], burden: defaultBurden(),
+      items: (r.items || []).map(newReceiptRow),
+    }));
+    if (receiptList.length === 0) throw new Error('レシートが見つかりませんでした');
+    receiptBody.hidden = false;
+    receiptOk.disabled = false;
+    renderReceipt();
+  } catch (e) {
+    receiptError.textContent = '読み取りに失敗しました: ' + e.message;
+  } finally {
+    receiptBusy = false;
+    receiptLoading.hidden = true;
+  }
+}
+
+async function runReceiptImport() {
+  receiptError.textContent = '';
+  const list = [];
+  for (const rc of receiptList) {
+    for (const it of rc.items) {
+      list.push({
+        date: rc.date, payee: rc.payee, purpose: it.purpose, unitPrice: it.unitPrice, taxRate: 0,
+        quantity: it.quantity, note: '', category: it.category,
+        payer: rc.payer, burden: rc.burden, accountMonth: viewMonth,
+      });
+    }
+  }
+  if (list.length === 0) {
+    receiptError.textContent = '反映する行がありません';
+    return;
+  }
+  receiptOk.disabled = true;
+  try {
+    const res = await fetch('/api/transactions/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(list),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const created = await res.json();
+    for (const t of created) {
+      if (t.taxRate === undefined) t.taxRate = 0;
+      if (t.category === undefined) t.category = '';
+      if (t.accountMonth === undefined) t.accountMonth = '';
+      if (!t.payer) t.payer = [];
+      if (!t.burden) t.burden = defaultBurden();
+      transactions.push(t);
+      for (const k of suggestKeys) addSuggestion(k, t[k]);
+    }
+  } catch (e) {
+    receiptError.textContent = '反映に失敗しました: ' + e.message;
+    receiptOk.disabled = false;
+    return;
+  }
+  receiptDialog.close();
+  renderRows();
+  scrollToBottom();
+}
+
+document.getElementById('receipt-open').addEventListener('click', () => {
+  receiptFile.value = '';
+  receiptFile.click();
+});
+receiptFile.addEventListener('change', () => {
+  const f = receiptFile.files[0];
+  if (f) readReceiptFile(f);
+});
+document.getElementById('receipt-prev').addEventListener('click', () => {
+  if (receiptIdx > 0) { receiptIdx--; renderReceipt(); }
+});
+document.getElementById('receipt-next').addEventListener('click', () => {
+  if (receiptIdx < receiptList.length - 1) { receiptIdx++; renderReceipt(); }
+});
+document.getElementById('receipt-cancel').addEventListener('click', () => receiptDialog.close());
+receiptDialog.addEventListener('cancel', (e) => { if (receiptBusy) e.preventDefault(); });
+receiptOk.addEventListener('click', runReceiptImport);

@@ -434,6 +434,7 @@ button:focus-visible {
 #icon-dialog,
 #mem-dialog,
 #import-dialog,
+#receipt-dialog,
 #cat-import-dialog,
 #weight-dialog {
   box-sizing: border-box;
@@ -447,6 +448,7 @@ button:focus-visible {
 #icon-dialog::backdrop,
 #mem-dialog::backdrop,
 #import-dialog::backdrop,
+#receipt-dialog::backdrop,
 #cat-import-dialog::backdrop,
 #weight-dialog::backdrop {
   background: rgb(0 0 0 / 0.5);
@@ -455,6 +457,7 @@ button:focus-visible {
 #icon-dialog h2,
 #mem-dialog h2,
 #import-dialog h2,
+#receipt-dialog h2,
 #cat-import-dialog h2,
 #weight-dialog h2 {
   margin: 0 0 0.5rem;
@@ -787,7 +790,7 @@ td.weight .cat-cell {
   font: inherit;
   padding: 0.2rem 0.6rem;
 }
-.month-bar #cat-import-open {
+.month-bar #receipt-open {
   margin-left: auto;
 }
 #import-text,
@@ -799,4 +802,82 @@ td.weight .cat-cell {
   font: inherit;
   font-size: 0.9rem;
   white-space: pre;
+}
+
+/* レシート取り込み */
+#receipt-dialog {
+  width: min(60rem, calc(100vw - 2rem));
+}
+.rc-loading {
+  margin: 0.5rem 0;
+}
+.rc-pager {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.rc-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+.rc-head label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.rc-weight {
+  display: inline-block;
+  min-width: 6rem;
+  border: 1px solid #999;
+  border-radius: 6px;
+}
+.rc-scroll {
+  max-height: 50vh;
+  overflow: auto;
+  padding-bottom: 12rem;
+  margin-bottom: -12rem;
+}
+.rc-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.rc-table th {
+  position: static;
+  text-align: left;
+  font-weight: normal;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+.rc-table td {
+  padding: 0.15rem;
+}
+.rc-table td.category {
+  min-width: 8rem;
+  border: 1px solid #999;
+  border-radius: 6px;
+}
+.rc-table input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #999;
+  border-radius: 6px;
+  font: inherit;
+}
+.rc-table input.num {
+  width: 6rem;
+  text-align: right;
+}
+.rc-table input.qty {
+  width: 4rem;
+  text-align: right;
+}
+.rc-table .rc-del,
+.rc-add {
+  font: inherit;
+  padding: 0.35rem 0.6rem;
 }
