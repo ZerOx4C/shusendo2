@@ -1035,10 +1035,13 @@ function startCatDrag(e, row, grip) {
   const update = () => {
     const dy = Math.min(maxDy, Math.max(minDy, contentY(d.clientY) - d.startY));
     row.style.transform = `translateY(${dy}px)`;
-    const center = mids[from] + dy;
+    // 掴んだ行の上端が上の行の中点を越えたら上へ、下端が下の行の中点を越えたら下へ入れる。
+    // 動く量は端の行の位置までに抑えているが、端の行の中点は必ず越えられる
+    const top = tops[from] + dy;
+    const bottom = top + h;
     let to = from;
-    while (to > 0 && center < mids[to - 1]) to--;
-    while (to < rows.length - 1 && center > mids[to + 1]) to++;
+    while (to > 0 && top < mids[to - 1]) to--;
+    while (to < rows.length - 1 && bottom > mids[to + 1]) to++;
     d.to = to;
     rows.forEach((r, i) => {
       if (i === from) return;
