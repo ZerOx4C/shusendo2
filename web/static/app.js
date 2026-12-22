@@ -685,9 +685,11 @@ function renderRow(t, placeholder = false) {
       tr.appendChild(td);
       continue;
     }
-    const input = document.createElement('input');
+    const isNote = f.key === 'note';
+    const input = document.createElement(isNote ? 'textarea' : 'input');
     const isNum = f.type === 'number';
-    input.type = 'text';
+    if (isNote) input.rows = 1;
+    else input.type = 'text';
     const show = () => {
       input.value = t[f.key] === 0 || (f.key === 'quantity' && !isShown('quantity')) ? '' : f.fmt(t[f.key]);
     };
@@ -760,6 +762,35 @@ function renderRow(t, placeholder = false) {
       if (f.key === 'quantity' && t.quantity < 1) t.quantity = 1;
       save();
     });
+    if (isNote) {
+      // 非フォーカス時は1行表示(省略あり)。全文は title で見せる。編集中は textarea を広げて重ねる
+      td.className = 'note';
+      const view = document.createElement('div');
+      view.className = 'note-view';
+      const first = document.createElement('span');
+      first.className = 'note-first';
+      const more = document.createElement('span');
+      more.className = 'note-more';
+      more.textContent = '…';
+      view.append(first, more);
+      const refreshNote = () => {
+        const lines = t.note.split(/\r?\n/);
+        first.textContent = lines[0];
+        more.hidden = lines.length < 2;
+        td.title = t.note;
+      };
+      const grow = () => {
+        input.style.height = 'auto';
+        input.style.height = Math.max(input.scrollHeight, td.clientHeight) + 'px';
+      };
+      refreshNote();
+      input.addEventListener('input', () => { refreshNote(); grow(); });
+      input.addEventListener('focus', grow);
+      input.addEventListener('blur', () => { input.style.height = ''; });
+      td.append(view, input);
+      tr.appendChild(td);
+      continue;
+    }
     td.appendChild(input);
     tr.appendChild(td);
   }
