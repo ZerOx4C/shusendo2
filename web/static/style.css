@@ -260,6 +260,22 @@ td.category {
   outline: 2px solid #2a6fdb;
   outline-offset: -2px;
 }
+/* 分類のアイコン(セル・メニュー共通)。アイコンなしの項目も同じ幅の空きにする */
+.cat-icon {
+  flex-shrink: 0;
+  display: inline-block;
+  width: 1.1rem;
+  font-size: 1.1rem;
+  line-height: 1;
+  text-align: center;
+  vertical-align: -0.15em;
+}
+.cat-icon[hidden] {
+  display: none;
+}
+.cat-item-name .cat-icon {
+  margin-right: 0.4rem;
+}
 .cat-name {
   min-width: 0;
   overflow: hidden;
@@ -414,6 +430,7 @@ button:focus-visible {
   background: #e8e8e8;
 }
 #cat-dialog,
+#icon-dialog,
 #mem-dialog,
 #import-dialog,
 #cat-import-dialog,
@@ -426,6 +443,7 @@ button:focus-visible {
   border-radius: 8px;
 }
 #cat-dialog::backdrop,
+#icon-dialog::backdrop,
 #mem-dialog::backdrop,
 #import-dialog::backdrop,
 #cat-import-dialog::backdrop,
@@ -433,6 +451,7 @@ button:focus-visible {
   background: rgb(0 0 0 / 0.5);
 }
 #cat-dialog h2,
+#icon-dialog h2,
 #mem-dialog h2,
 #import-dialog h2,
 #cat-import-dialog h2,
@@ -524,10 +543,10 @@ button:focus-visible {
   background: transparent;
   font: inherit;
 }
-.cat-trow input:nth-child(2) {
+.cat-trow input:nth-child(3) {
   flex: 1;
 }
-.cat-trow input:nth-child(3) {
+.cat-trow input:nth-child(4) {
   flex: 2;
 }
 .cat-trow input:focus {
@@ -535,12 +554,14 @@ button:focus-visible {
   outline-offset: -2px;
 }
 .cat-trow .grip-slot,
+.cat-trow .icon-slot,
 .cat-trow .del-slot {
   flex: none;
   display: flex;
   width: 2.2em;
 }
 .cat-trow .grip-slot button,
+.cat-trow .icon-slot button,
 .cat-trow .del-slot button {
   flex: 1;
   border: 0;
@@ -558,6 +579,15 @@ button:focus-visible {
 .cat-trow .grip-slot button:hover {
   background: #eee;
 }
+.cat-trow .icon-slot button {
+  color: #333;
+}
+.cat-trow .icon-slot button:hover {
+  background: #eee;
+}
+.cat-trow .icon-slot .no-icon {
+  color: #bbb;
+}
 .cat-trow .del-slot button {
   color: #b00020;
 }
@@ -565,6 +595,7 @@ button:focus-visible {
   background: #fbecee;
 }
 .cat-trow .grip-slot button:focus-visible,
+.cat-trow .icon-slot button:focus-visible,
 .cat-trow .del-slot button:focus-visible {
   outline: 2px solid #2a6fdb;
   outline-offset: -2px;
@@ -649,6 +680,64 @@ button:focus-visible {
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 0.8rem;
+}
+/* アイコン選択ダイアログ。候補は格子状に並べ、ページで切り替える */
+#icon-dialog {
+  width: min(30rem, calc(100vw - 2rem));
+}
+#icon-search {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  font: inherit;
+}
+#icon-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+  /* 最後のページで件数が少なくても高さを変えない(6行分) */
+  min-height: calc(6 * 2.6rem + 5 * 0.25rem);
+  align-content: start;
+}
+.icon-cell {
+  height: 2.6rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 1.4rem;
+}
+.icon-cell:hover {
+  background: #eef2f9;
+  border-color: #ccc;
+}
+.icon-cell.selected {
+  background: #dce6f7;
+  border-color: #2a6fdb;
+}
+.icon-cell:focus-visible {
+  outline: 2px solid #2a6fdb;
+  outline-offset: -2px;
+}
+.icon-empty {
+  grid-column: 1 / -1;
+  color: #888;
+  text-align: center;
+}
+.icon-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+}
+.icon-pager button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+#icon-dialog .icon-none {
+  margin-right: auto;
 }
 /* 詳細設定ダイアログの重みの行 */
 #weight-dialog {

@@ -91,6 +91,19 @@ function isValidCategory(name) {
   return categories.some((c) => c.name === name);
 }
 
+// 分類のアイコン名(Tabler Icons)。未設定・未定義の分類は空文字
+function categoryIcon(name) {
+  const c = categories.find((x) => x.name === name);
+  return c && c.icon ? c.icon : '';
+}
+
+// 分類のアイコン要素。name が空ならアイコンなしの空き(幅だけ取る)にする
+function catIconEl(name) {
+  const i = document.createElement('i');
+  i.className = name ? 'ti ti-' + name + ' cat-icon' : 'cat-icon';
+  return i;
+}
+
 // ほかの取引のうち同じ用途のもので最も多く使われている分類を返す。無ければ ''
 function guessCategory(t) {
   const p = t.purpose.trim();
@@ -115,15 +128,19 @@ function buildCategoryCell(td, t, onPick) {
   const cell = document.createElement('div');
   cell.className = 'cat-cell';
   cell.tabIndex = 0;
+  const iconEl = catIconEl('');
   const nameEl = document.createElement('span');
   nameEl.className = 'cat-name';
   const warn = document.createElement('i');
   warn.className = 'ti ti-alert-circle cat-warn';
   warn.title = '無効な分類です(分類の一覧にありません)';
-  cell.append(nameEl, warn);
+  cell.append(iconEl, nameEl, warn);
   td.appendChild(cell);
 
   const render = () => {
+    const icon = categoryIcon(t.category);
+    iconEl.className = icon ? 'ti ti-' + icon + ' cat-icon' : 'cat-icon';
+    iconEl.hidden = icon === '';
     nameEl.textContent = t.category;
     warn.hidden = t.category === '' || isValidCategory(t.category);
   };
@@ -163,13 +180,16 @@ function buildCategoryCell(td, t, onPick) {
     menu = document.createElement('div');
     menu.className = 'cat-menu';
     // 先頭は分類を外すための項目
-    const opts = [{ name: '', label: '(なし)', description: '' }, ...categories];
+    const opts = [{ name: '', label: '(なし)', description: '', icon: '' }, ...categories];
+    // どれかにアイコンがあれば、名前の頭をそろえるため全項目にアイコンの枠を置く
+    const withIcon = categories.some((c) => c.icon);
     items = opts.map((c, i) => {
       const el = document.createElement('div');
       el.className = 'cat-item';
       const n = document.createElement('span');
       n.className = 'cat-item-name';
-      n.textContent = c.label || c.name;
+      if (withIcon) n.appendChild(catIconEl(c.icon));
+      n.append(c.label || c.name);
       el.appendChild(n);
       if (c.description) {
         const d = document.createElement('span');
@@ -897,7 +917,11 @@ function updateCatColWidth() {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   ctx.font = getComputedStyle(document.querySelector('table')).font;
   let nameW = 0;
-  for (const c of categories) nameW = Math.max(nameW, ctx.measureText(c.name).width);
+  for (const c of categories) {
+    // アイコンは 1.1rem 幅で、名前との間を 0.3rem 空ける(.cat-cell の gap)
+    const iconW = c.icon ? 1.4 * rem : 0;
+    nameW = Math.max(nameW, ctx.measureText(c.name).width + iconW);
+  }
   const cellW = categories.length ? nameW + rem + 2 : 0; // セルの padding と罫線
   col.style.width = Math.ceil(Math.max(headW, cellW)) + 'px';
 }
@@ -937,6 +961,33 @@ function addCatRow(c) {
   grip.className = 'cat-grip ti ti-grip-vertical';
   const gripSlot = document.createElement('span');
   gripSlot.className = 'grip-slot';
+  // アイコンを選ぶボタン。押すとアイコン選択ダイアログを開く
+  const iconBtn = document.createElement('button');
+  iconBtn.type = 'button';
+  iconBtn.className = 'cat-icon-btn';
+  const iconSlot = document.createElement('span');
+  iconSlot.className = 'icon-slot';
+  const renderIcon = () => {
+    iconBtn.textContent = '';
+    const i = document.createElement('i');
+    if (c.icon) {
+      i.className = 'ti ti-' + c.icon;
+      iconBtn.title = 'アイコン: ' + c.icon;
+    } else {
+      // アイコンなしは薄い点線の枠で示す
+      i.className = 'ti ti-square-dashed no-icon';
+      iconBtn.title = 'アイコンなし';
+    }
+    iconBtn.setAttribute('aria-label', iconBtn.title + '(変更する)');
+    iconBtn.appendChild(i);
+  };
+  renderIcon();
+  iconBtn.addEventListener('click', () => {
+    openIconPicker(c.icon, (icon) => {
+      c.icon = icon;
+      renderIcon();
+    });
+  });
   const name = document.createElement('input');
   name.type = 'text';
   name.placeholder = '分類名';
@@ -958,13 +1009,14 @@ function addCatRow(c) {
   };
   setGripLabel();
   const isBlank = c.id === undefined && c.name === '' && c.description === '';
-  // 末尾の空行は掴む部分と削除ボタンを出さない(動かせず、ほかの行もその下へは入らない)
+  // 末尾の空行は掴む部分・アイコン・削除ボタンを出さない(動かせず、ほかの行もその下へは入らない)
   let active = !isBlank;
   if (active) {
     gripSlot.appendChild(grip);
+    iconSlot.appendChild(iconBtn);
     delSlot.appendChild(del);
   }
-  row.append(gripSlot, name, desc, delSlot);
+  row.append(gripSlot, iconSlot, name, desc, delSlot);
   catList.appendChild(row);
   catDraft.push(c);
 
@@ -975,8 +1027,9 @@ function addCatRow(c) {
     if (!active) {
       active = true;
       gripSlot.appendChild(grip);
+      iconSlot.appendChild(iconBtn);
       delSlot.appendChild(del);
-      addCatRow({ name: '', description: '' });
+      addCatRow({ name: '', description: '', icon: '' });
     }
   });
   del.addEventListener('click', () => {
@@ -1111,15 +1164,18 @@ function openCatDialog() {
   catList.textContent = '';
   catError.textContent = '';
   catDraft = [];
-  for (const c of categories) addCatRow({ id: c.id, name: c.name, description: c.description });
-  addCatRow({ name: '', description: '' });
+  for (const c of categories) addCatRow({ id: c.id, name: c.name, description: c.description, icon: c.icon || '' });
+  addCatRow({ name: '', description: '', icon: '' });
   catDialog.showModal();
 }
 
 async function saveCategories() {
   const body = catDraft
     .filter((c) => c.name.trim() !== '')
-    .map((c) => (c.id === undefined ? { name: c.name.trim(), description: c.description } : { id: c.id, name: c.name.trim(), description: c.description }));
+    .map((c) => {
+      const o = { name: c.name.trim(), description: c.description, icon: c.icon || '' };
+      return c.id === undefined ? o : { id: c.id, ...o };
+    });
   try {
     const res = await fetch('/api/categories', {
       method: 'PUT',
@@ -1145,6 +1201,98 @@ async function saveCategories() {
 document.getElementById('cat-settings').addEventListener('click', openCatDialog);
 document.getElementById('cat-cancel').addEventListener('click', () => catDialog.close());
 document.getElementById('cat-ok').addEventListener('click', saveCategories);
+
+// アイコン選択ダイアログ
+const iconDialog = document.getElementById('icon-dialog');
+const iconSearch = document.getElementById('icon-search');
+const iconGrid = document.getElementById('icon-grid');
+const iconPage = document.getElementById('icon-page');
+const iconPrev = document.getElementById('icon-prev');
+const iconNext = document.getElementById('icon-next');
+const ICONS_PER_PAGE = 48;
+let iconNames = null; // 同梱のアイコン名の一覧(初回に作る)
+let iconPicker = { current: '', onPick: null, page: 0, list: [] };
+
+// 読み込み済みの tabler-icons.min.css の規則(.ti-<name>:before)からアイコン名を集める。
+// アイコンを更新しても一覧を手で直さずに済む
+function loadIconNames() {
+  if (iconNames) return iconNames;
+  const set = new Set();
+  for (const sheet of document.styleSheets) {
+    if (!sheet.href || !sheet.href.includes('tabler-icons')) continue;
+    let rules;
+    try { rules = sheet.cssRules; } catch { continue; }
+    for (const r of rules) {
+      if (!r.selectorText) continue;
+      for (const sel of r.selectorText.split(',')) {
+        const m = /^\.ti-([a-z0-9-]+)::?before$/.exec(sel.trim());
+        if (m) set.add(m[1]);
+      }
+    }
+  }
+  iconNames = [...set].sort();
+  return iconNames;
+}
+
+function renderIconPage() {
+  const { list } = iconPicker;
+  const pages = Math.max(1, Math.ceil(list.length / ICONS_PER_PAGE));
+  iconPicker.page = Math.min(Math.max(0, iconPicker.page), pages - 1);
+  const start = iconPicker.page * ICONS_PER_PAGE;
+  iconGrid.textContent = '';
+  for (const name of list.slice(start, start + ICONS_PER_PAGE)) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'icon-cell' + (name === iconPicker.current ? ' selected' : '');
+    b.title = name;
+    b.setAttribute('aria-label', name);
+    const i = document.createElement('i');
+    i.className = 'ti ti-' + name;
+    b.appendChild(i);
+    b.addEventListener('click', () => pickIcon(name));
+    iconGrid.appendChild(b);
+  }
+  if (list.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'icon-empty';
+    p.textContent = '該当するアイコンがありません';
+    iconGrid.appendChild(p);
+  }
+  iconPage.textContent = `${iconPicker.page + 1} / ${pages} ページ(${list.length}件)`;
+  iconPrev.disabled = iconPicker.page === 0;
+  iconNext.disabled = iconPicker.page >= pages - 1;
+}
+
+// 検索語(空白区切りのすべてを含む)で絞り込み、1ページ目に戻す
+function filterIcons() {
+  const terms = iconSearch.value.trim().toLowerCase().split(/\s+/).filter((x) => x);
+  iconPicker.list = loadIconNames().filter((n) => terms.every((w) => n.includes(w)));
+  iconPicker.page = 0;
+  renderIconPage();
+}
+
+// current は今のアイコン名(空はアイコンなし)。選んだら onPick(アイコン名) を呼ぶ。
+// キャンセル・Esc では呼ばない
+function openIconPicker(current, onPick) {
+  iconPicker = { current, onPick, page: 0, list: [] };
+  iconSearch.value = '';
+  filterIcons();
+  iconDialog.showModal();
+  iconSearch.focus();
+}
+
+function pickIcon(name) {
+  const f = iconPicker.onPick;
+  iconPicker.onPick = null;
+  iconDialog.close();
+  if (f) f(name);
+}
+
+iconSearch.addEventListener('input', filterIcons);
+iconPrev.addEventListener('click', () => { iconPicker.page--; renderIconPage(); });
+iconNext.addEventListener('click', () => { iconPicker.page++; renderIconPage(); });
+document.getElementById('icon-none').addEventListener('click', () => pickIcon(''));
+document.getElementById('icon-cancel').addEventListener('click', () => iconDialog.close());
 
 // メンバー設定ダイアログ
 const memDialog = document.getElementById('mem-dialog');
