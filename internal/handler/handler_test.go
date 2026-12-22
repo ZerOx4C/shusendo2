@@ -6,8 +6,10 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"shusendo2/internal/receipt"
 	"shusendo2/internal/store"
 )
 
@@ -18,7 +20,7 @@ func newTestHandler(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	h, err := New(db)
+	h, err := New(db, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,5 +488,63 @@ func TestImportTransactionsAPI(t *testing.T) {
 	var list []store.Transaction
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list) != 2 {
 		t.Fatalf("保存件数が違う: %s %v", rec.Body, err)
+	}
+}
+
+// レシート読み取り: 設定が無ければ503、本文の検査で400/413/415、LLMの失敗は502。
+func TestReadReceiptsAPI(t *testing.T) {
+	if rec := do(newTestHandler(t), "POST", "/api/receipts/read", "\x89PNG\r\n\x1a\n"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("未設定が503にならない: %d", rec.Code)
+	}
+
+	var content atomic.Value
+	content.Store(`{"date":"2026-12-20","payee":"店","items":[{"purpose":"牛乳","unitPrice":198,"quantity":1}],"taxExcluded":true,"taxAmount":15}`)
+	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/chat" {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"message": map[string]any{"role": "assistant", "content": content.Load()}, "done": true})
+	}))
+	defer ollama.Close()
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	h, err := New(db, receipt.NewReader(ollama.URL, "m"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 16)
+	rec := do(h, "POST", "/api/receipts/read", png)
+	want := `{"receipts":[{"date":"2026-12-20","payee":"店","items":[{"purpose":"牛乳","unitPrice":198,"quantity":1},{"purpose":"消費税","unitPrice":15,"quantity":1}]}]}`
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("読み取り結果が違う: %d %s", rec.Code, rec.Body.String())
+	}
+
+	for _, c := range []struct {
+		name, body string
+		code       int
+	}{
+		{"空", "", http.StatusBadRequest},
+		{"対応外", "text", http.StatusUnsupportedMediaType},
+		{"GIF", "GIF89a" + strings.Repeat("\x00", 16), http.StatusUnsupportedMediaType},
+		{"壊れたPDF", "%PDF-1.4\nbroken", http.StatusBadRequest},
+		{"大きすぎる", png + strings.Repeat("\x00", 20<<20), http.StatusRequestEntityTooLarge},
+	} {
+		if rec := do(h, "POST", "/api/receipts/read", c.body); rec.Code != c.code {
+			t.Fatalf("%s が %d にならない: %d %s", c.name, c.code, rec.Code, rec.Body.String())
+		}
+	}
+
+	content.Store("JSONでない")
+	if rec := do(h, "POST", "/api/receipts/read", png); rec.Code != http.StatusBadGateway || rec.Body.Len() == 0 {
+		t.Fatalf("解釈できない応答が502にならない: %d", rec.Code)
+	}
+	ollama.Close()
+	if rec := do(h, "POST", "/api/receipts/read", png); rec.Code != http.StatusBadGateway {
+		t.Fatalf("接続できないLLMが502にならない: %d", rec.Code)
 	}
 }

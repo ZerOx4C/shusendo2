@@ -7,6 +7,7 @@
 | `cmd/server/main.go` | エントリポイント。設定読み込み、DBを開く、HTTPサーバー起動 |
 | `internal/config/` | 環境変数からの設定読み込み |
 | `internal/store/` | SQLiteを開く処理、テーブル作成、取引の取得・追加・更新、分類・メンバーの取得・置き換え、メンバーのアイコンの保存・取得、ピン留めの取得・追加・削除 |
+| `internal/receipt/` | レシートの読み取り。PDFのページの画像化(go-pdfiumのWebAssembly版)と、Ollamaの `/api/chat` の呼び出し、応答の整形 |
 | `internal/handler/` | ルーティング、静的ファイル配信、JSON API |
 | `web/embed.go` | `web/static` をバイナリに埋め込む |
 | `web/static/` | `index.html` / `style.css` / `app.js` / `logo.svg`(ヘッダーのタイトルロゴ。文字はNoto Sans JP Boldの字形をパスにしたもので、フォントに依存しない) / `favicon.svg` |
@@ -31,6 +32,7 @@
 | `GET /api/pins` | ピン留めした組の一覧をIDの昇順の配列で返す |
 | `POST /api/pins` | 本文の組をピン留めし、新規なら `201`、同じ組が既にあれば `200` でその組を返す。各項目は前後の空白を除いて保存する。すべて空や不正なJSONは `400` |
 | `DELETE /api/pins/{id}` | ピン留めを解除し、本文なしの `204` を返す。IDが不正なら `400`、無いIDは `404` |
+| `POST /api/receipts/read` | 本文のファイルそのもの(PNG/JPEG/WebPの画像、またはPDF、20MiBまで)のレシートをLLMで読み取り、取引の行の候補を返す(下記)。何も保存しない |
 
 取引のJSONは `{"id":1,"date":"2026-12-20","payee":"","purpose":"","unitPrice":0,"taxRate":0,"quantity":1,"note":"","category":"","payer":[],"burden":[{"memberId":0,"weight":1}],"accountMonth":"2026-12"}` の形。`date` は `YYYY-MM-DD`(未入力は空文字)。`taxRate` は消費税率(%、整数)で、記録と表示のみに使う。総額は返さず、画面側で単価×件数で求める(税率は使わない)。`category` は分類の名前(未設定は空文字)。`accountMonth` は計上月(`YYYY-MM`、未設定は空文字)で、画面で月の表示を絞り込むのに使う(画面には出さない)。日付とは独立していて、日付が別の月でもよい。`YYYY-MM` でも空でもない値は `400` で、何も変えない。`PUT` で省略すると空文字になる(全項目置き換え)。
 
@@ -52,6 +54,13 @@
 - 名前は前後の空白を除いて保存する。名前が空、名前の重複、`id` の重複、存在しない `id`、配列でない本文(`null` を含む)は `400` で、何も変えない。
 
 ピン留めのJSONは `{"id":1,"payee":"大家","purpose":"家賃","category":"住居"}` の形。ピン留めの対象は行ではなく「取引先、用途、分類」の組。
+
+レシート読み取りの応答は `{"receipts":[{"date":"2026-12-20","payee":"店名","items":[{"purpose":"牛乳","unitPrice":198,"quantity":1}]}]}` の形。
+
+- 形式は中身から判定する。画像は1レシート、PDFはページごとに1レシートとし、`receipts` はページ順。
+- `date` は `YYYY-MM-DD`(読めなければ空文字)、`payee` は店名。`items` の `unitPrice` は整数(値引きは負数)、`quantity` は1以上の整数。
+- 税別のレシートは、末尾に消費税の行(`purpose` が `消費税`、`unitPrice` が税額、`quantity` が1)を付ける。税込みなら付けない。
+- `SHUSENDO_OLLAMA_URL` か `SHUSENDO_OLLAMA_MODEL` が未設定なら `503`。本文が空・開けないPDFは `400`、大きすぎると `413`、対応外の形式は `415`、LLMの呼び出しの失敗や解釈できない応答は `502` で、本文に理由を返す。
 
 同じ用途の取引で最も多い分類は、画面が持つ取引の一覧から求められるため、APIは設けない。
 
@@ -151,6 +160,13 @@
 
 ### コンテナ
 マルチステージビルドで、`scratch` にバイナリだけを入れる。
+
+### レシート読み取り
+ローカルLLMのOllamaを使う。接続先とモデル(画像入力に対応したもの)は環境変数 `SHUSENDO_OLLAMA_URL` / `SHUSENDO_OLLAMA_MODEL` で指定し、どちらかが未設定なら読み取りAPIは `503` を返す(ほかの機能はそのまま使える)。
+
+- 各レシートの画像を `/api/chat` に画像入力として送り、`stream: false`、`temperature: 0`、`format` にJSON Schemaを指定して、日付・店名・明細に加え、税別かどうか(`taxExcluded`)と消費税額(`taxAmount`)を返させる。消費税の行は税別のときにサーバー側で明細に足す(LLMに明細へ混ぜさせるより判断がぶれにくいため)。日付の形の揺れ、小数の金額、1未満の件数はサーバー側で整える。
+- LLMの応答は時間がかかるので、HTTPクライアントのタイムアウトは1回の呼び出しにつき10分とする。PDFのページは順に1ページずつ呼び出す。
+- PDFは `github.com/klippa-app/go-pdfium` のWebAssembly版で各ページを200DPIのPNG画像にする。PDFiumをWebAssemblyとしてバイナリに埋め込み、`github.com/tetratelabs/wazero`(純Go)で実行するため、CGO不要で `scratch` のまま動く。標準ライブラリにPDFを描く機能は無く、CGO版のPDFiumやpopplerなどの外部コマンドは `scratch` の静的バイナリと両立しないため、この依存を足した。バイナリは約5MB大きくなる。PDFiumのプールは初回のPDFで作り、同時に使うインスタンスは1つにする。ホストのファイルシステムはPDFiumに見せない。
 
 ## アイコン(Tabler Icons)
 

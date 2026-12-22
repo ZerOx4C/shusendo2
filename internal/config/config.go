@@ -9,6 +9,10 @@ type Config struct {
 	DataDir string
 	// Addr は待ち受けアドレス。
 	Addr string
+	// OllamaURL はレシート読み取りに使うOllamaの接続先(例: http://192.168.1.10:11434)。空なら読み取りは使えない。
+	OllamaURL string
+	// OllamaModel はレシート読み取りに使うOllamaのモデル名(画像入力に対応したもの)。空なら読み取りは使えない。
+	OllamaModel string
 }
 
 // Load は環境変数から設定を読み込む。
@@ -17,5 +21,10 @@ func Load() Config {
 	if dir == "" {
 		dir = "/data"
 	}
-	return Config{DataDir: dir, Addr: ":8080"}
+	return Config{
+		DataDir:     dir,
+		Addr:        ":8080",
+		OllamaURL:   os.Getenv("SHUSENDO_OLLAMA_URL"),
+		OllamaModel: os.Getenv("SHUSENDO_OLLAMA_MODEL"),
+	}
 }

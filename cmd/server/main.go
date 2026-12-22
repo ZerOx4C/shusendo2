@@ -7,6 +7,7 @@ import (
 
 	"shusendo2/internal/config"
 	"shusendo2/internal/handler"
+	"shusendo2/internal/receipt"
 	"shusendo2/internal/store"
 )
 
@@ -19,7 +20,12 @@ func main() {
 	}
 	defer db.Close()
 
-	h, err := handler.New(db)
+	var rd *receipt.Reader
+	if cfg.OllamaURL != "" && cfg.OllamaModel != "" {
+		rd = receipt.NewReader(cfg.OllamaURL, cfg.OllamaModel)
+		log.Printf("レシート読み取り: %s (モデル: %s)", cfg.OllamaURL, cfg.OllamaModel)
+	}
+	h, err := handler.New(db, rd)
 	if err != nil {
 		log.Fatalf("ハンドラーを作れない: %v", err)
 	}

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"shusendo2/internal/receipt"
 	"shusendo2/internal/store"
 	"shusendo2/web"
 )
@@ -21,13 +22,13 @@ func init() {
 	_ = mime.AddExtensionType(".woff2", "font/woff2")
 }
 
-// New はルーティング済みのハンドラーを返す。
-func New(db *sql.DB) (http.Handler, error) {
+// New はルーティング済みのハンドラーを返す。rd はレシートの読み取りに使い、nil なら読み取りは 503 を返す。
+func New(db *sql.DB, rd *receipt.Reader) (http.Handler, error) {
 	sub, err := fs.Sub(web.Static, "static")
 	if err != nil {
 		return nil, err
 	}
-	a := &api{db: db}
+	a := &api{db: db, receipts: rd}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/transactions", a.listTransactions)
 	mux.HandleFunc("POST /api/transactions", a.addTransaction)
@@ -43,12 +44,14 @@ func New(db *sql.DB) (http.Handler, error) {
 	mux.HandleFunc("GET /api/pins", a.listPins)
 	mux.HandleFunc("POST /api/pins", a.addPin)
 	mux.HandleFunc("DELETE /api/pins/{id}", a.deletePin)
+	mux.HandleFunc("POST /api/receipts/read", a.readReceipts)
 	mux.Handle("/", http.FileServerFS(sub))
 	return mux, nil
 }
 
 type api struct {
-	db *sql.DB
+	db       *sql.DB
+	receipts *receipt.Reader
 }
 
 func (a *api) listTransactions(w http.ResponseWriter, r *http.Request) {
@@ -349,4 +352,58 @@ func (a *api) getMemberIcon(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Write(data)
+}
+
+// maxReceiptSize はレシートのファイル(画像またはPDF)の上限(バイト)。
+const maxReceiptSize = 20 << 20
+
+// receiptTypes は受け付けるレシートのファイルの形式(中身から判定する)。
+var receiptTypes = map[string]bool{
+	"image/png":       true,
+	"image/jpeg":      true,
+	"image/webp":      true,
+	"application/pdf": true,
+}
+
+// readReceipts は本文のファイル(画像は1レシート、PDFはページごとに1レシート)をLLMで読み取り、
+// {"receipts":[...]} の形でページ順に返す。
+func (a *api) readReceipts(w http.ResponseWriter, r *http.Request) {
+	if a.receipts == nil {
+		http.Error(w, "レシートの読み取りが設定されていない(SHUSENDO_OLLAMA_URL と SHUSENDO_OLLAMA_MODEL が必要)", http.StatusServiceUnavailable)
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxReceiptSize))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "ファイルが大きすぎる", http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "本文を読めない: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(data) == 0 {
+		http.Error(w, "ファイルが空", http.StatusBadRequest)
+		return
+	}
+	ctype := http.DetectContentType(data)
+	if !receiptTypes[ctype] {
+		http.Error(w, "対応していないファイルの形式: "+ctype, http.StatusUnsupportedMediaType)
+		return
+	}
+	list, err := a.receipts.Read(r.Context(), data, ctype)
+	if err != nil {
+		var llmErr *receipt.LLMError
+		switch {
+		case errors.Is(err, receipt.ErrInvalidPDF):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.As(err, &llmErr):
+			log.Printf("レシートを読み取れない: %v", err)
+			http.Error(w, err.Error(), http.StatusBadGateway)
+		default:
+			serverError(w, err)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"receipts": list})
 }
