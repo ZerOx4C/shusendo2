@@ -18,7 +18,7 @@ services:
     volumes:
       - ollama:/root/.ollama
 
-  # モデルが無ければ取得して終了する。取得中もアプリは使える(レシート読み取りだけ失敗する)
+  # モデルが無ければ取得して終了する
   ollama-pull:
     image: ollama/ollama
     environment:

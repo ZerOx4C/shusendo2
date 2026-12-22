@@ -15,7 +15,7 @@ go build ./...   # Goだけで確認する場合
 make run
 ```
 
-`http://localhost:8085/` を開く。`data/` にDBファイルができる。Ctrl+Cで止める。レシート読み取り用のOllamaも一緒に起動し、初回はモデル(約3GB)を取得する。取得が終わるまでレシート読み取りは失敗する。モデルは `make run OLLAMA_MODEL=qwen2.5vl:7b` のように変えられる。`make` でターゲット一覧を表示する。
+`http://localhost:8085/` を開く。`data/` にDBファイルができる。Ctrl+Cで止める。レシート読み取り用のOllamaも一緒に起動し、初回は先にモデル(約3GB)を取得する。モデルは `make run OLLAMA_MODEL=qwen2.5vl:7b` のように変えられる。`make` でターゲット一覧を表示する。
 
 ## デプロイ
 
