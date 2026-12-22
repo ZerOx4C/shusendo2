@@ -85,44 +85,65 @@ func (m *mockOllama) start(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// 書き写し・行の分類・店と日付の順に尋ね、明細を組み立てる。
 func TestReadImage(t *testing.T) {
-	m := &mockOllama{contents: []string{`{"date":"2026/12/20","payee":" スーパーA ","items":[{"purpose":"牛乳","unitPrice":198,"quantity":2},{"purpose":"値引","unitPrice":-20.0,"quantity":0}],"taxExcluded":false,"taxAmount":0}`}}
+	m := &mockOllama{contents: []string{
+		"スーパーA\n東店 TEL:00-0000\n\n 牛乳 & \"卵\" ¥198 \n合計 ¥198\n",
+		`{"1: スーパーA":"other","2: 東店 TEL:00-0000":"other","3: 牛乳 & \"卵\" ¥198":"item","4: 合計 ¥198":"total"}`,
+		`{"chain":" スーパーA ","branch":"東店","date":"2026/12/20"}`,
+	}}
 	srv := m.start(t)
 	img := []byte("\x89PNG\r\n\x1a\nimage")
 	got, err := NewReader(srv.URL+"/", "vision").Read(context.Background(), img)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Receipt{Date: "2026-12-20", Payee: "スーパーA", Items: []Item{
-		{Purpose: "牛乳", UnitPrice: 198, Quantity: 2},
-		{Purpose: "値引", UnitPrice: -20, Quantity: 1},
-	}}
+	total := int64(198)
+	want := Receipt{Date: "2026-12-20", Payee: "スーパーA 東店", Items: []Item{{Purpose: `牛乳 & "卵"`, UnitPrice: 198, Quantity: 1}}, Total: &total}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("結果が違う: %+v", got)
 	}
-	if len(m.reqs) != 1 {
+	if len(m.reqs) != 3 {
 		t.Fatalf("呼び出し回数が違う: %d", len(m.reqs))
 	}
-	req := m.reqs[0]
-	if req.Model != "vision" || req.Stream || len(req.Format) == 0 || len(req.Messages) != 1 {
-		t.Fatalf("要求が違う: %+v", req)
+	for i, req := range m.reqs {
+		if req.Model != "vision" || req.Stream || len(req.Messages) != 1 || (len(req.Format) == 0) != (i == 0) || (len(req.Messages[0].Images) == 1) != (i == 0) {
+			t.Fatalf("%d回目の要求が違う: %+v", i+1, req)
+		}
 	}
-	if imgs := req.Messages[0].Images; len(imgs) != 1 || imgs[0] != base64.StdEncoding.EncodeToString(img) {
-		t.Fatalf("画像が送られていない: %v", imgs)
+	if m.reqs[0].Messages[0].Images[0] != base64.StdEncoding.EncodeToString(img) {
+		t.Fatal("画像が送られていない")
+	}
+	if p := m.reqs[2].Messages[0].Content; !strings.Contains(p, "東店 TEL") || strings.Contains(p, "牛乳") {
+		t.Fatalf("店を尋ねる文章に明細が混ざっているか、店の行が無い: %s", p)
 	}
 }
 
-// 税別のレシートは消費税の行が明細の末尾に付く。
-func TestReadTaxExcluded(t *testing.T) {
-	m := &mockOllama{contents: []string{`{"date":"","payee":"店","items":[{"purpose":"パン","unitPrice":100,"quantity":1}],"taxExcluded":true,"taxAmount":8}`}}
-	srv := m.start(t)
-	got, err := NewReader(srv.URL, "m").Read(context.Background(), []byte("x"))
-	if err != nil {
-		t.Fatal(err)
+// 分類のキーは、10行以上あっても行の順に並ぶ。
+func TestClassifySchemaOrder(t *testing.T) {
+	keys := make([]string, 12)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("%d: 行", i+1)
 	}
-	want := []Item{{Purpose: "パン", UnitPrice: 100, Quantity: 1}, {Purpose: "消費税", UnitPrice: 8, Quantity: 1}}
-	if !reflect.DeepEqual(got.Items, want) || got.Date != "" {
-		t.Fatalf("結果が違う: %+v", got)
+	schema, err := classifySchema(keys)
+	if err != nil || !json.Valid(schema) {
+		t.Fatalf("JSONにならない: %s %v", schema, err)
+	}
+	pos := -1
+	for _, k := range keys {
+		p := strings.Index(string(schema), `"`+k+`":`)
+		if p <= pos {
+			t.Fatalf("%q の順番が違う: %s", k, schema)
+		}
+		pos = p
+	}
+}
+
+func TestJoinPayee(t *testing.T) {
+	for _, c := range [][3]string{{"店A", "東店", "店A 東店"}, {"店A 東店", "東店", "店A 東店"}, {"店A", "", "店A"}, {"", "東店", "東店"}} {
+		if got := joinPayee(c[0], c[1]); got != c[2] {
+			t.Errorf("%q になった(想定 %q)", got, c[2])
+		}
 	}
 }
 

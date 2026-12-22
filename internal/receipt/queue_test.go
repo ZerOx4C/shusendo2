@@ -113,8 +113,8 @@ func TestPrepareImageOrientation(t *testing.T) {
 // PDFはページごとに1枚になり、ページ順に読み取る。
 func TestQueuePDF(t *testing.T) {
 	m := &mockOllama{contents: []string{
-		`{"date":"2026-12-01","payee":"1枚目","items":[]}`,
-		`{"date":"2026-12-02","payee":"2枚目","items":[]}`,
+		"領収証", `{"1: 領収証":"other"}`, `{"chain":"1枚目","branch":"","date":"2026-12-01"}`,
+		"領収証", `{"1: 領収証":"other"}`, `{"chain":"2枚目","branch":"","date":"2026-12-02"}`,
 	}}
 	q := NewQueue(NewReader(m.start(t).URL, "m"))
 	defer q.Close()

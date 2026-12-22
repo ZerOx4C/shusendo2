@@ -529,10 +529,21 @@ func TestReceiptsAPI(t *testing.T) {
 		}
 	}
 
-	var content atomic.Value
-	content.Store("JSONでない")
+	// 書き写し・行の分類・店と日付の順に呼ばれる
+	var broken atomic.Bool
+	broken.Store(true)
+	var calls atomic.Int64
+	replies := []string{
+		"店\n牛乳 ¥198\n小計 ¥198\n税 ¥15\n合計 ¥213",
+		`{"1: 店":"other","2: 牛乳 ¥198":"item","3: 小計 ¥198":"subtotal","4: 税 ¥15":"tax","5: 合計 ¥213":"total"}`,
+		`{"chain":"店","branch":"","date":"2026-12-20"}`,
+	}
 	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"message": map[string]any{"role": "assistant", "content": content.Load()}, "done": true})
+		content := "JSONでない"
+		if !broken.Load() {
+			content = replies[(calls.Add(1)-1)%3]
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"message": map[string]any{"role": "assistant", "content": content}, "done": true})
 	}))
 	defer ollama.Close()
 	db, err := store.Open(t.TempDir())
@@ -578,12 +589,12 @@ func TestReceiptsAPI(t *testing.T) {
 		t.Fatalf("解釈できない応答が失敗にならない: %+v", list)
 	}
 
-	content.Store(`{"date":"2026-12-20","payee":"店","items":[{"purpose":"牛乳","unitPrice":198,"quantity":1}],"taxExcluded":true,"taxAmount":15}`)
+	broken.Store(false)
 	if rec := do(h, "POST", path+"/retry", ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("再試行できない: %d %s", rec.Code, rec.Body)
 	}
 	waitReceipts(t, h)
-	want := fmt.Sprintf(`[{"id":%d,"status":"done","receipt":{"date":"2026-12-20","payee":"店","items":[{"purpose":"牛乳","unitPrice":198,"quantity":1},{"purpose":"消費税","unitPrice":15,"quantity":1}]}}]`, added[0].ID)
+	want := fmt.Sprintf(`[{"id":%d,"status":"done","receipt":{"date":"2026-12-20","payee":"店","items":[{"purpose":"牛乳","unitPrice":198,"quantity":1},{"purpose":"消費税","unitPrice":15,"quantity":1}],"total":213}}]`, added[0].ID)
 	if rec := do(h, "GET", "/api/receipts", ""); strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("読み取り結果が違う: %s", rec.Body)
 	}

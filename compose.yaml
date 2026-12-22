@@ -8,7 +8,7 @@ services:
     environment:
       SHUSENDO_OPEN_URL: http://localhost:${DEV_PORT:-8085}/
       SHUSENDO_OLLAMA_URL: http://ollama:11434
-      SHUSENDO_OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5vl:3b}
+      SHUSENDO_OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5vl:7b}
     volumes:
       - ./data:/data
     depends_on:
@@ -18,13 +18,21 @@ services:
     image: ollama/ollama
     volumes:
       - ollama:/root/.ollama
+    # 既定のモデルはCPUでは遅いので、NVIDIAのGPUを使う
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
 
   # モデルが無ければ取得して終了する
   ollama-pull:
     image: ollama/ollama
     environment:
       OLLAMA_HOST: http://ollama:11434
-      MODEL: ${OLLAMA_MODEL:-qwen2.5vl:3b}
+      MODEL: ${OLLAMA_MODEL:-qwen2.5vl:7b}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |

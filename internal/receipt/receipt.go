@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -30,6 +29,8 @@ type Receipt struct {
 	Date  string `json:"date"`
 	Payee string `json:"payee"`
 	Items []Item `json:"items"`
+	// Total はレシートに印字された合計。明細の合計と照らすのに使う。読めなければ nil。
+	Total *int64 `json:"total,omitempty"`
 }
 
 // LLMError はLLMの呼び出しの失敗や、解釈できない応答を表す。
@@ -61,41 +62,72 @@ func NewReader(url, model string) *Reader {
 	}
 }
 
-// prompt はLLMへの指示。
-const prompt = `この画像は日本のレシート1枚です。次の項目を読み取り、指定のJSONで返してください。
-- date: 購入日を YYYY-MM-DD の形で。読めなければ空文字。
-- payee: 店名。
-- items: 購入した品目ごとの明細。purpose は品名、unitPrice は1個あたりの価格(円、整数)、quantity は個数(1以上の整数)。
-  unitPrice の符号は purpose の意味で決める。
-  割引・値引き・クーポンなど支払いを減らすものは、その名前を purpose にし、unitPrice を負の数、quantity を1にした1行にする。
-  それ以外の購入した品目は、unitPrice を正の数にする。
-  小計・合計・消費税・お預かり・お釣りは items に含めない。
-- taxExcluded: 品目の価格が税抜き(外税、税別)なら true、税込み(内税)なら false。
-- taxAmount: taxExcluded が true のとき、合計に加算される消費税の額(円、整数。税率ごとに分かれていれば合算)。false なら 0。`
+// 1回の指示で読み取りと整理を両方させると、符号の誤りや行の抜けが起きやすいので、
+// 書き写し・行の分類・店と日付の3回に分けて尋ね、金額の計算はプログラムで行う。
+const (
+	transcribePrompt = `この画像のレシートに印字された文字を、上から順に1行ずつ、そのまま書き写してください。`
 
-// schema はLLMに返させるJSONの形(Ollamaの format に渡すJSON Schema)。
-var schema = json.RawMessage(`{
+	storePrompt = `次は日本のレシートを書き写した文章です。買い物をした店と日付を答えてください。
+- chain: 店やチェーンの名前。書かれているとおりに、省略せず全体を答える。
+- branch: 支店名(「○○店」など)。chain とは別の行に書かれていることが多い。無ければ空文字。
+- date: 購入日を YYYY-MM-DD の形で。無ければ空文字。
+電話番号や記号は含めないでください。
+
+`
+
+	classifyPrompt = `次は日本のレシートを書き写し、行に番号を付けたものです。その行の種類を答えてください。
+- item: 買った品目の行(品名がある)
+- detail: 直前の品目の個数・単価の行
+- discount: 実際に引かれた割引・値引き・クーポンの行(金額が負)
+- subtotal: 小計
+- tax: 税額
+- total: 合計
+- other: それ以外すべて(店の情報、商品コード、対象額、支払い、お釣り、点数など)
+
+`
+)
+
+// llmOptions はOllamaに渡す設定。値を変えるとモデルが読み込み直されるので、どの呼び出しも同じにする。
+// num_predict は、同じ行を書き続けて止まらなくなったときの歯止め。
+var llmOptions = map[string]any{"temperature": 0, "num_ctx": 8192, "num_predict": 4000}
+
+// storeSchema は店と日付を返させるJSONの形(Ollamaの format に渡すJSON Schema)。
+var storeSchema = json.RawMessage(`{
   "type": "object",
   "properties": {
-    "date": {"type": "string"},
-    "payee": {"type": "string"},
-    "items": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "purpose": {"type": "string"},
-          "unitPrice": {"type": "integer"},
-          "quantity": {"type": "integer"}
-        },
-        "required": ["purpose", "unitPrice", "quantity"]
-      }
-    },
-    "taxExcluded": {"type": "boolean"},
-    "taxAmount": {"type": "integer"}
+    "chain": {"type": "string"},
+    "branch": {"type": "string"},
+    "date": {"type": "string"}
   },
-  "required": ["date", "payee", "items", "taxExcluded", "taxAmount"]
+  "required": ["chain", "branch", "date"]
 }`)
+
+// classifySchema は、keys のすべてに種類を答えさせるJSONの形を作る。
+// 行の順に答えさせるため、キーが並べ替えられる map は使わない。
+func classifySchema(keys []string) (json.RawMessage, error) {
+	kinds, err := json.Marshal([]string{kindItem, kindDetail, kindDiscount, kindSubtotal, kindTax, kindTotal, kindOther})
+	if err != nil {
+		return nil, err
+	}
+	required, err := json.Marshal(keys)
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	b.WriteString(`{"type":"object","properties":{`)
+	for i, k := range keys {
+		name, err := json.Marshal(k)
+		if err != nil {
+			return nil, err
+		}
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `%s:{"type":"string","enum":%s}`, name, kinds)
+	}
+	fmt.Fprintf(&b, `},"required":%s}`, required)
+	return b.Bytes(), nil
+}
 
 type chatMessage struct {
 	Role    string   `json:"role"`
@@ -107,7 +139,7 @@ type chatRequest struct {
 	Model    string          `json:"model"`
 	Messages []chatMessage   `json:"messages"`
 	Stream   bool            `json:"stream"`
-	Format   json.RawMessage `json:"format"`
+	Format   json.RawMessage `json:"format,omitempty"`
 	Options  map[string]any  `json:"options,omitempty"`
 }
 
@@ -115,51 +147,121 @@ type chatResponse struct {
 	Message struct {
 		Content string `json:"content"`
 	} `json:"message"`
-	Error string `json:"error"`
+	DoneReason string `json:"done_reason"`
+	Error      string `json:"error"`
 }
 
-// llmReceipt はLLMが返すJSON。数値は小数で返ることもあるので float64 で受ける。
-type llmReceipt struct {
-	Date  string `json:"date"`
-	Payee string `json:"payee"`
-	Items []struct {
-		Purpose   string  `json:"purpose"`
-		UnitPrice float64 `json:"unitPrice"`
-		Quantity  float64 `json:"quantity"`
-	} `json:"items"`
-	TaxExcluded bool    `json:"taxExcluded"`
-	TaxAmount   float64 `json:"taxAmount"`
-}
-
-// Read は画像1枚をOllamaの /api/chat に送り、レシートとして読み取る。
+// Read は画像1枚をレシートとして読み取る。
 func (r *Reader) Read(ctx context.Context, img []byte) (Receipt, error) {
-	body, err := json.Marshal(chatRequest{
-		Model: r.model,
-		Messages: []chatMessage{{
-			Role:    "user",
-			Content: prompt,
-			Images:  []string{base64.StdEncoding.EncodeToString(img)},
-		}},
-		Stream:  false,
-		Format:  schema,
-		Options: map[string]any{"temperature": 0},
-	})
+	text, err := r.chat(ctx, chatMessage{
+		Role:    "user",
+		Content: transcribePrompt,
+		Images:  []string{base64.StdEncoding.EncodeToString(img)},
+	}, nil)
 	if err != nil {
 		return Receipt{}, err
 	}
+	var lines []line
+	for s := range strings.Lines(text) {
+		if s = strings.TrimSpace(s); s != "" {
+			lines = append(lines, line{text: s})
+		}
+	}
+	if len(lines) == 0 {
+		return Receipt{}, &LLMError{Msg: "画像から文字を読み取れない"}
+	}
+
+	if err := r.classify(ctx, lines); err != nil {
+		return Receipt{}, err
+	}
+
+	// 「○○本店」のような品名を支店名と取り違えるので、明細の行は除いて尋ねる
+	var rest strings.Builder
+	for _, l := range lines {
+		if l.kind != kindItem && l.kind != kindDetail && l.kind != kindDiscount {
+			rest.WriteString(l.text + "\n")
+		}
+	}
+	var store struct {
+		Chain  string `json:"chain"`
+		Branch string `json:"branch"`
+		Date   string `json:"date"`
+	}
+	if err := r.ask(ctx, storePrompt+rest.String(), storeSchema, &store); err != nil {
+		return Receipt{}, err
+	}
+	rc := Receipt{Date: normalizeDate(store.Date), Payee: joinPayee(store.Chain, store.Branch)}
+	rc.Items, rc.Total = assemble(lines)
+	return rc, nil
+}
+
+// classify は各行の種類をLLMに答えさせ、lines に入れる。
+func (r *Reader) classify(ctx context.Context, lines []line) error {
+	// 番号だけだと行を取り違えるので、行の文章ごとキーにする
+	keys := make([]string, len(lines))
+	for i, l := range lines {
+		keys[i] = fmt.Sprintf("%d: %s", i+1, l.text)
+	}
+	schema, err := classifySchema(keys)
+	if err != nil {
+		return err
+	}
+	var kinds map[string]string
+	if err := r.ask(ctx, classifyPrompt+strings.Join(keys, "\n"), schema, &kinds); err != nil {
+		return err
+	}
+	for i, k := range keys {
+		lines[i].kind = kinds[k]
+	}
+	return nil
+}
+
+// joinPayee は店名と支店名をつなぐ。店名に支店名が含まれていれば重ねない。
+func joinPayee(chain, branch string) string {
+	chain, branch = strings.TrimSpace(chain), strings.TrimSpace(branch)
+	if strings.Contains(chain, branch) {
+		return chain
+	}
+	return strings.TrimSpace(chain + " " + branch)
+}
+
+// ask は文章だけの指示を送り、schema の形のJSONを out に読み込む。
+func (r *Reader) ask(ctx context.Context, prompt string, schema json.RawMessage, out any) error {
+	content, err := r.chat(ctx, chatMessage{Role: "user", Content: prompt}, schema)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(content), out); err != nil {
+		return &LLMError{Msg: "LLMが返した内容を解釈できない: " + err.Error()}
+	}
+	return nil
+}
+
+// chat はOllamaの /api/chat に指示を1つ送り、返された文章を返す。
+func (r *Reader) chat(ctx context.Context, msg chatMessage, format json.RawMessage) (string, error) {
+	body, err := json.Marshal(chatRequest{
+		Model:    r.model,
+		Messages: []chatMessage{msg},
+		Stream:   false,
+		Format:   format,
+		Options:  llmOptions,
+	})
+	if err != nil {
+		return "", err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url+"/api/chat", bytes.NewReader(body))
 	if err != nil {
-		return Receipt{}, &LLMError{Msg: "LLMの接続先が不正: " + err.Error()}
+		return "", &LLMError{Msg: "LLMの接続先が不正: " + err.Error()}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return Receipt{}, &LLMError{Msg: "LLMを呼び出せない: " + err.Error()}
+		return "", &LLMError{Msg: "LLMを呼び出せない: " + err.Error()}
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return Receipt{}, &LLMError{Msg: "LLMの応答を読めない: " + err.Error()}
+		return "", &LLMError{Msg: "LLMの応答を読めない: " + err.Error()}
 	}
 	var cr chatResponse
 	jsonErr := json.Unmarshal(raw, &cr)
@@ -168,41 +270,15 @@ func (r *Reader) Read(ctx context.Context, img []byte) (Receipt, error) {
 		if jsonErr == nil && cr.Error != "" {
 			msg = cr.Error
 		}
-		return Receipt{}, &LLMError{Msg: fmt.Sprintf("LLMがエラーを返した(%d): %s", resp.StatusCode, msg)}
+		return "", &LLMError{Msg: fmt.Sprintf("LLMがエラーを返した(%d): %s", resp.StatusCode, msg)}
 	}
 	if jsonErr != nil {
-		return Receipt{}, &LLMError{Msg: "LLMの応答を解釈できない: " + jsonErr.Error()}
+		return "", &LLMError{Msg: "LLMの応答を解釈できない: " + jsonErr.Error()}
 	}
-	var lr llmReceipt
-	if err := json.Unmarshal([]byte(cr.Message.Content), &lr); err != nil {
-		return Receipt{}, &LLMError{Msg: "LLMが返した内容を解釈できない: " + err.Error()}
+	if cr.DoneReason == "length" {
+		return "", &LLMError{Msg: "LLMの応答が長すぎて途中で切れた"}
 	}
-	return normalize(lr), nil
-}
-
-// normalize はLLMの応答を返す形に整える。税別なら消費税の行を末尾に足す。
-func normalize(lr llmReceipt) Receipt {
-	rc := Receipt{
-		Date:  normalizeDate(lr.Date),
-		Payee: strings.TrimSpace(lr.Payee),
-		Items: []Item{},
-	}
-	for _, it := range lr.Items {
-		purpose := strings.TrimSpace(it.Purpose)
-		price := int64(math.Round(it.UnitPrice))
-		if purpose == "" && price == 0 {
-			continue
-		}
-		qty := int64(math.Round(it.Quantity))
-		if qty < 1 {
-			qty = 1
-		}
-		rc.Items = append(rc.Items, Item{Purpose: purpose, UnitPrice: price, Quantity: qty})
-	}
-	if tax := int64(math.Round(lr.TaxAmount)); lr.TaxExcluded && tax != 0 {
-		rc.Items = append(rc.Items, Item{Purpose: "消費税", UnitPrice: tax, Quantity: 1})
-	}
-	return rc
+	return cr.Message.Content, nil
 }
 
 // dateRe は年・月・日の並び(2026-12-20、2026/12/20、2026年12月20日など)。

@@ -1709,6 +1709,12 @@ function renderReceipt() {
   const showTotal = () => {
     const sum = rc.items.reduce((a, it) => a + it.unitPrice * it.quantity, 0);
     totalEl.textContent = '総額 ¥' + sum.toLocaleString('ja-JP');
+    if (rc.total !== undefined && rc.total !== sum) {
+      const warn = document.createElement('span');
+      warn.className = 'rc-mismatch';
+      warn.textContent = 'レシートの合計 ¥' + rc.total.toLocaleString('ja-JP');
+      totalEl.prepend(warn);
+    }
   };
   showTotal();
   head.appendChild(totalEl);
@@ -1859,7 +1865,7 @@ function showReceiptReview(on) {
 function openReceipt(job) {
   const r = job.receipt;
   receiptCur = {
-    id: job.id, date: r.date, payee: r.payee,
+    id: job.id, date: r.date, payee: r.payee, total: r.total,
     payer: [], burden: defaultBurden(),
     items: r.items.map(newReceiptRow),
   };
