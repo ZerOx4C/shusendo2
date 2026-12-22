@@ -61,34 +61,6 @@ func NewReader(url, model string) *Reader {
 	}
 }
 
-// Read はファイルの中身を読み取り、レシートの一覧を返す。ctype は中身から判定した形式。
-// 画像は1レシート、PDF(application/pdf)はページごとに1レシートとし、ページ順に返す。
-func (r *Reader) Read(ctx context.Context, data []byte, ctype string) ([]Receipt, error) {
-	images := [][]byte{data}
-	if ctype == "application/pdf" {
-		var err error
-		images, err = renderPDF(ctx, data)
-		if err != nil {
-			return nil, err
-		}
-	}
-	list := make([]Receipt, 0, len(images))
-	for i, img := range images {
-		rc, err := r.readImage(ctx, img)
-		if err != nil {
-			if len(images) > 1 {
-				var le *LLMError
-				if errors.As(err, &le) {
-					return nil, &LLMError{Msg: fmt.Sprintf("%dページ目: %s", i+1, le.Msg)}
-				}
-			}
-			return nil, err
-		}
-		list = append(list, rc)
-	}
-	return list, nil
-}
-
 // prompt はLLMへの指示。
 const prompt = `この画像は日本のレシート1枚です。次の項目を読み取り、指定のJSONで返してください。
 - date: 購入日を YYYY-MM-DD の形で。読めなければ空文字。
@@ -157,8 +129,8 @@ type llmReceipt struct {
 	TaxAmount   float64 `json:"taxAmount"`
 }
 
-// readImage は画像1枚をOllamaの /api/chat に送り、レシートとして読み取る。
-func (r *Reader) readImage(ctx context.Context, img []byte) (Receipt, error) {
+// Read は画像1枚をOllamaの /api/chat に送り、レシートとして読み取る。
+func (r *Reader) Read(ctx context.Context, img []byte) (Receipt, error) {
 	body, err := json.Marshal(chatRequest{
 		Model: r.model,
 		Messages: []chatMessage{{

@@ -1,13 +1,8 @@
 package receipt
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"image/color"
-	"image/draw"
-	"image/png"
 	"sync"
 
 	"github.com/klippa-app/go-pdfium"
@@ -40,7 +35,7 @@ func getPool() (pdfium.Pool, error) {
 	return pool, poolErr
 }
 
-// renderPDF はPDFの各ページをPNG画像にし、ページ順に返す。
+// renderPDF はPDFの各ページを encodeImage でJPEGにし、ページ順に返す。
 func renderPDF(ctx context.Context, data []byte) ([][]byte, error) {
 	p, err := getPool()
 	if err != nil {
@@ -79,7 +74,7 @@ func renderPDF(ctx context.Context, data []byte) ([][]byte, error) {
 	return images, nil
 }
 
-// renderPage は1ページを白い背景に描いたPNG画像にする。
+// renderPage は1ページをJPEGにする。
 func renderPage(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, index int) ([]byte, error) {
 	res, err := inst.RenderPageInDPI(&requests.RenderPageInDPI{
 		DPI:  renderDPI,
@@ -88,16 +83,7 @@ func renderPage(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, index int) ([]
 	if err != nil {
 		return nil, err
 	}
-	// WebAssembly版の画素はCleanupまでしか使えないので、先に白背景の画像へ写す
-	src := res.Result.RenderedImage
-	dst := image.NewRGBA(src.Bounds())
-	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
-	draw.Draw(dst, dst.Bounds(), src, src.Bounds().Min, draw.Over)
-	res.Cleanup()
-
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, dst); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	// WebAssembly版の画素はCleanupまでしか使えない
+	defer res.Cleanup()
+	return encodeImage(res.Result.RenderedImage, 1)
 }

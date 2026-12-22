@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -90,16 +89,16 @@ func TestReadImage(t *testing.T) {
 	m := &mockOllama{contents: []string{`{"date":"2026/12/20","payee":" スーパーA ","items":[{"purpose":"牛乳","unitPrice":198,"quantity":2},{"purpose":"値引","unitPrice":-20.0,"quantity":0}],"taxExcluded":false,"taxAmount":0}`}}
 	srv := m.start(t)
 	img := []byte("\x89PNG\r\n\x1a\nimage")
-	list, err := NewReader(srv.URL+"/", "vision").Read(context.Background(), img, "image/png")
+	got, err := NewReader(srv.URL+"/", "vision").Read(context.Background(), img)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Receipt{{Date: "2026-12-20", Payee: "スーパーA", Items: []Item{
+	want := Receipt{Date: "2026-12-20", Payee: "スーパーA", Items: []Item{
 		{Purpose: "牛乳", UnitPrice: 198, Quantity: 2},
 		{Purpose: "値引", UnitPrice: -20, Quantity: 1},
-	}}}
-	if !reflect.DeepEqual(list, want) {
-		t.Fatalf("結果が違う: %+v", list)
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("結果が違う: %+v", got)
 	}
 	if len(m.reqs) != 1 {
 		t.Fatalf("呼び出し回数が違う: %d", len(m.reqs))
@@ -117,61 +116,13 @@ func TestReadImage(t *testing.T) {
 func TestReadTaxExcluded(t *testing.T) {
 	m := &mockOllama{contents: []string{`{"date":"","payee":"店","items":[{"purpose":"パン","unitPrice":100,"quantity":1}],"taxExcluded":true,"taxAmount":8}`}}
 	srv := m.start(t)
-	list, err := NewReader(srv.URL, "m").Read(context.Background(), []byte("x"), "image/jpeg")
+	got, err := NewReader(srv.URL, "m").Read(context.Background(), []byte("x"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []Item{{Purpose: "パン", UnitPrice: 100, Quantity: 1}, {Purpose: "消費税", UnitPrice: 8, Quantity: 1}}
-	if len(list) != 1 || !reflect.DeepEqual(list[0].Items, want) || list[0].Date != "" {
-		t.Fatalf("結果が違う: %+v", list)
-	}
-}
-
-// PDFはページごとに画像にして送り、ページ順にレシートを返す。
-func TestReadPDF(t *testing.T) {
-	m := &mockOllama{contents: []string{
-		`{"date":"2026-12-01","payee":"1枚目","items":[],"taxExcluded":false,"taxAmount":0}`,
-		`{"date":"2026-12-02","payee":"2枚目","items":[],"taxExcluded":false,"taxAmount":0}`,
-		`{"date":"2026-12-03","payee":"3枚目","items":[],"taxExcluded":false,"taxAmount":0}`,
-	}}
-	srv := m.start(t)
-	list, err := NewReader(srv.URL, "m").Read(context.Background(), testPDF(3), "application/pdf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 3 {
-		t.Fatalf("ページ数分のレシートが返らない: %+v", list)
-	}
-	for i, rc := range list {
-		if rc.Payee != fmt.Sprintf("%d枚目", i+1) || rc.Items == nil {
-			t.Fatalf("%d件目が違う: %+v", i, rc)
-		}
-	}
-	for i, req := range m.reqs {
-		data, err := base64.StdEncoding.DecodeString(req.Messages[0].Images[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		img, err := png.Decode(bytes.NewReader(data))
-		if err != nil {
-			t.Fatalf("%dページ目がPNGでない: %v", i+1, err)
-		}
-		// 200ptの正方形を200DPIで描くと約556px
-		if w := img.Bounds().Dx(); w < 500 || w > 600 {
-			t.Fatalf("%dページ目の幅が想定と違う: %d", i+1, w)
-		}
-	}
-}
-
-func TestReadInvalidPDF(t *testing.T) {
-	m := &mockOllama{contents: []string{`{}`}}
-	srv := m.start(t)
-	_, err := NewReader(srv.URL, "m").Read(context.Background(), []byte("%PDF-1.4\nbroken"), "application/pdf")
-	if !errors.Is(err, ErrInvalidPDF) {
-		t.Fatalf("壊れたPDFが ErrInvalidPDF にならない: %v", err)
-	}
-	if len(m.reqs) != 0 {
-		t.Fatal("壊れたPDFでLLMが呼ばれた")
+	if !reflect.DeepEqual(got.Items, want) || got.Date != "" {
+		t.Fatalf("結果が違う: %+v", got)
 	}
 }
 
@@ -190,7 +141,7 @@ func TestReadLLMErrors(t *testing.T) {
 		"解釈できない": badSrv.URL,
 		"接続できない": closed.URL,
 	} {
-		_, err := NewReader(url, "m").Read(context.Background(), []byte("x"), "image/png")
+		_, err := NewReader(url, "m").Read(context.Background(), []byte("x"))
 		var le *LLMError
 		if !errors.As(err, &le) {
 			t.Fatalf("%s: LLMError にならない: %v", name, err)

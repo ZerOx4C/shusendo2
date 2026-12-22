@@ -1638,15 +1638,19 @@ document.getElementById('cat-import-ok').addEventListener('click', runCatImport)
 // レシート取り込み
 const receiptDialog = document.getElementById('receipt-dialog');
 const receiptFile = document.getElementById('receipt-file');
-const receiptLoading = document.getElementById('receipt-loading');
-const receiptBody = document.getElementById('receipt-body');
+const receiptListEl = document.getElementById('receipt-list');
+const receiptBadge = document.getElementById('receipt-badge');
+const receiptReview = document.getElementById('receipt-review');
+const receiptImage = document.getElementById('receipt-image');
 const receiptView = document.getElementById('receipt-view');
-const receiptPage = document.getElementById('receipt-page');
 const receiptError = document.getElementById('receipt-error');
 const receiptOk = document.getElementById('receipt-ok');
-let receiptList = [];
-let receiptIdx = 0;
-let receiptBusy = false;
+const receiptPollMs = 3000;
+const receiptStatusText = { waiting: '待機中', reading: '解析中', done: '確認待ち', failed: '失敗' };
+let receiptJobs = []; // サーバーにある取り込み中のレシート
+let receiptShown = ''; // 一覧に描いた receiptJobs(変わったときだけ描き直す)
+let receiptTimer = 0;
+let receiptCur = null; // 確認中のレシート(編集中の内容)
 
 function newReceiptRow(it) {
   const r = {
@@ -1659,10 +1663,7 @@ function newReceiptRow(it) {
 
 function renderReceipt() {
   receiptView.textContent = '';
-  receiptPage.textContent = receiptList.length === 0 ? '' : (receiptIdx + 1) + ' / ' + receiptList.length;
-  document.getElementById('receipt-prev').disabled = receiptIdx <= 0;
-  document.getElementById('receipt-next').disabled = receiptIdx >= receiptList.length - 1;
-  const rc = receiptList[receiptIdx];
+  const rc = receiptCur;
   if (!rc) return;
 
   const mkInput = (type, value, cls, onInput, label) => {
@@ -1748,48 +1749,142 @@ function renderReceipt() {
   receiptView.appendChild(add);
 }
 
-async function readReceiptFile(file) {
-  receiptList = [];
-  receiptIdx = 0;
-  receiptError.textContent = '';
-  receiptBody.hidden = true;
-  receiptLoading.hidden = false;
-  receiptOk.disabled = true;
-  receiptBusy = true;
-  receiptDialog.showModal();
-  try {
-    const res = await fetch('/api/receipts/read', { method: 'POST', body: file });
-    if (!res.ok) throw new Error((await res.text()).trim());
-    const data = await res.json();
-    receiptList = (data.receipts || []).map((r) => ({
-      date: r.date || '', payee: r.payee || '',
-      payer: [], burden: defaultBurden(),
-      items: (r.items || []).map(newReceiptRow),
-    }));
-    if (receiptList.length === 0) throw new Error('レシートが見つかりませんでした');
-    receiptBody.hidden = false;
-    receiptOk.disabled = false;
-    renderReceipt();
-  } catch (e) {
-    receiptError.textContent = '読み取りに失敗しました: ' + e.message;
-  } finally {
-    receiptBusy = false;
-    receiptLoading.hidden = true;
+async function receiptFetch(path, opt) {
+  const res = await fetch('/api/receipts' + path, opt);
+  if (!res.ok) {
+    const err = new Error((await res.text()).trim());
+    err.status = res.status;
+    throw err;
   }
+  return res;
+}
+
+// loadReceipts は一覧を取り直す。読み取りが残っている間は、間を空けて繰り返す。
+async function loadReceipts() {
+  clearTimeout(receiptTimer);
+  try {
+    receiptJobs = await (await receiptFetch('')).json();
+    renderReceiptList();
+  } finally {
+    clearTimeout(receiptTimer);
+    if (receiptJobs.some((j) => j.status === 'waiting' || j.status === 'reading')) {
+      receiptTimer = setTimeout(() => loadReceipts().catch(() => {}), receiptPollMs);
+    }
+  }
+}
+
+function renderReceiptList() {
+  const done = receiptJobs.filter((j) => j.status === 'done').length;
+  receiptBadge.textContent = done;
+  receiptBadge.hidden = done === 0;
+  const key = JSON.stringify(receiptJobs);
+  if (key === receiptShown) return;
+  receiptShown = key;
+  receiptListEl.textContent = '';
+  for (const job of receiptJobs) {
+    const li = document.createElement('li');
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'rc-open';
+    open.disabled = job.status !== 'done';
+    open.addEventListener('click', () => openReceipt(job));
+    const img = document.createElement('img');
+    img.src = '/api/receipts/' + job.id + '/image';
+    img.alt = '';
+    const status = document.createElement('span');
+    status.className = 'rc-status ' + job.status;
+    status.textContent = receiptStatusText[job.status];
+    const summary = document.createElement('span');
+    summary.className = 'rc-summary ' + job.status;
+    summary.textContent = job.receipt ? [job.receipt.date, job.receipt.payee].filter(Boolean).join(' ') : job.error || '';
+    open.append(img, status, summary);
+    li.appendChild(open);
+    const action = (icon, title, path, method) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hdr-btn ti ' + icon;
+      btn.title = title;
+      btn.addEventListener('click', () => runReceiptAction(btn, path, method));
+      li.appendChild(btn);
+    };
+    if (job.status === 'failed') action('ti-refresh', '再試行', '/' + job.id + '/retry', 'POST');
+    action('ti-trash', '削除', '/' + job.id, 'DELETE');
+    receiptListEl.appendChild(li);
+  }
+}
+
+async function runReceiptAction(btn, path, method) {
+  btn.disabled = true;
+  receiptError.textContent = '';
+  try {
+    await receiptFetch(path, { method });
+  } catch (e) {
+    // 404 は別の画面で消した後なので、一覧を取り直すだけでよい
+    if (e.status !== 404) receiptError.textContent = '操作に失敗しました: ' + e.message;
+  }
+  btn.disabled = false;
+  await refreshReceipts();
+}
+
+// refreshReceipts は一覧を取り直し、失敗をダイアログに出す。
+async function refreshReceipts() {
+  try {
+    await loadReceipts();
+  } catch (e) {
+    receiptError.textContent = '一覧を取得できません: ' + e.message;
+  }
+}
+
+function showReceiptReview(on) {
+  receiptDialog.classList.toggle('review', on);
+  receiptReview.hidden = !on;
+  receiptListEl.hidden = on;
+  document.getElementById('receipt-review-buttons').hidden = !on;
+  document.getElementById('receipt-list-buttons').hidden = on;
+  if (!on) receiptCur = null;
+}
+
+function openReceipt(job) {
+  const r = job.receipt;
+  receiptCur = {
+    id: job.id, date: r.date, payee: r.payee,
+    payer: [], burden: defaultBurden(),
+    items: r.items.map(newReceiptRow),
+  };
+  receiptError.textContent = '';
+  receiptOk.disabled = false;
+  receiptImage.classList.remove('zoom');
+  receiptImage.querySelector('img').src = '/api/receipts/' + job.id + '/image';
+  showReceiptReview(true);
+  receiptImage.scrollTo(0, 0);
+  renderReceipt();
+}
+
+async function addReceiptFiles(files) {
+  const add = document.getElementById('receipt-add');
+  add.disabled = true;
+  receiptError.textContent = '';
+  const errors = [];
+  for (const file of files) {
+    try {
+      await receiptFetch('', { method: 'POST', body: file });
+    } catch (e) {
+      errors.push(file.name + ': ' + e.message);
+    }
+    await refreshReceipts();
+  }
+  if (errors.length > 0) receiptError.textContent = '追加に失敗しました: ' + errors.join(' / ');
+  add.disabled = false;
 }
 
 async function runReceiptImport() {
   receiptError.textContent = '';
-  const list = [];
-  for (const rc of receiptList) {
-    for (const it of rc.items) {
-      list.push({
-        date: rc.date, payee: rc.payee, purpose: it.purpose, unitPrice: it.unitPrice, taxRate: 0,
-        quantity: it.quantity, note: '', category: it.category,
-        payer: rc.payer, burden: rc.burden, accountMonth: viewMonth,
-      });
-    }
-  }
+  const rc = receiptCur;
+  const list = rc.items.map((it) => ({
+    date: rc.date, payee: rc.payee, purpose: it.purpose, unitPrice: it.unitPrice, taxRate: 0,
+    quantity: it.quantity, note: '', category: it.category,
+    payer: rc.payer, burden: rc.burden, accountMonth: viewMonth,
+  }));
   if (list.length === 0) {
     receiptError.textContent = '反映する行がありません';
     return;
@@ -1817,25 +1912,34 @@ async function runReceiptImport() {
     receiptOk.disabled = false;
     return;
   }
-  receiptDialog.close();
   renderRows();
   scrollToBottom();
+  showReceiptReview(false);
+  try {
+    await receiptFetch('/' + rc.id, { method: 'DELETE' });
+  } catch (e) {
+    if (e.status !== 404) receiptError.textContent = '取引には反映しましたが、レシートを一覧から消せませんでした: ' + e.message;
+  }
+  await refreshReceipts();
+  if (receiptJobs.length === 0 && receiptError.textContent === '') receiptDialog.close();
 }
 
 document.getElementById('receipt-open').addEventListener('click', () => {
+  receiptError.textContent = '';
+  showReceiptReview(false);
+  receiptDialog.showModal();
+  refreshReceipts();
+});
+document.getElementById('receipt-add').addEventListener('click', () => {
   receiptFile.value = '';
   receiptFile.click();
 });
-receiptFile.addEventListener('change', () => {
-  const f = receiptFile.files[0];
-  if (f) readReceiptFile(f);
+receiptFile.addEventListener('change', () => addReceiptFiles([...receiptFile.files]));
+receiptImage.addEventListener('click', () => receiptImage.classList.toggle('zoom'));
+document.getElementById('receipt-close').addEventListener('click', () => receiptDialog.close());
+document.getElementById('receipt-back').addEventListener('click', () => {
+  receiptError.textContent = '';
+  showReceiptReview(false);
 });
-document.getElementById('receipt-prev').addEventListener('click', () => {
-  if (receiptIdx > 0) { receiptIdx--; renderReceipt(); }
-});
-document.getElementById('receipt-next').addEventListener('click', () => {
-  if (receiptIdx < receiptList.length - 1) { receiptIdx++; renderReceipt(); }
-});
-document.getElementById('receipt-cancel').addEventListener('click', () => receiptDialog.close());
-receiptDialog.addEventListener('cancel', (e) => { if (receiptBusy) e.preventDefault(); });
 receiptOk.addEventListener('click', runReceiptImport);
+loadReceipts().catch(() => {}); // 確認待ちの件数を出す。読み取りが未設定なら何も出さない

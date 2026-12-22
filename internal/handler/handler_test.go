@@ -1,13 +1,18 @@
 package handler
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"shusendo2/internal/receipt"
 	"shusendo2/internal/store"
@@ -491,19 +496,42 @@ func TestImportTransactionsAPI(t *testing.T) {
 	}
 }
 
-// レシート読み取り: 設定が無ければ503、本文の検査で400/413/415、LLMの失敗は502。
-func TestReadReceiptsAPI(t *testing.T) {
-	if rec := do(newTestHandler(t), "POST", "/api/receipts/read", "\x89PNG\r\n\x1a\n"); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("未設定が503にならない: %d", rec.Code)
+// waitReceipts は読み取りが全部終わるまで待ち、一覧を返す。
+func waitReceipts(t *testing.T, h http.Handler) []receipt.Job {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		rec := do(h, "GET", "/api/receipts", "")
+		var list []receipt.Job
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("一覧を取得できない: %d %s", rec.Code, rec.Body)
+		}
+		busy := false
+		for _, j := range list {
+			busy = busy || j.Status == receipt.StatusWaiting || j.Status == receipt.StatusReading
+		}
+		if !busy {
+			return list
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("読み取りが終わらない: %+v", list)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// レシート: 設定が無ければ503。取り込むと202を返して裏で読み取り、画像の取得・再試行・削除ができる。
+func TestReceiptsAPI(t *testing.T) {
+	unset := newTestHandler(t)
+	for _, method := range []string{"GET", "POST"} {
+		if rec := do(unset, method, "/api/receipts", ""); rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("未設定の %s が503にならない: %d", method, rec.Code)
+		}
 	}
 
 	var content atomic.Value
-	content.Store(`{"date":"2026-12-20","payee":"店","items":[{"purpose":"牛乳","unitPrice":198,"quantity":1}],"taxExcluded":true,"taxAmount":15}`)
+	content.Store("JSONでない")
 	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/chat" {
-			http.NotFound(w, r)
-			return
-		}
 		writeJSON(w, http.StatusOK, map[string]any{"message": map[string]any{"role": "assistant", "content": content.Load()}, "done": true})
 	}))
 	defer ollama.Close()
@@ -512,18 +540,18 @@ func TestReadReceiptsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	h, err := New(db, receipt.NewReader(ollama.URL, "m"))
+	rq := receipt.NewQueue(receipt.NewReader(ollama.URL, "m"))
+	defer rq.Close()
+	h, err := New(db, rq)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 16)
-	rec := do(h, "POST", "/api/receipts/read", png)
-	want := `{"receipts":[{"date":"2026-12-20","payee":"店","items":[{"purpose":"牛乳","unitPrice":198,"quantity":1},{"purpose":"消費税","unitPrice":15,"quantity":1}]}]}`
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
-		t.Fatalf("読み取り結果が違う: %d %s", rec.Code, rec.Body.String())
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 20, 40))); err != nil {
+		t.Fatal(err)
 	}
-
+	img := buf.String()
 	for _, c := range []struct {
 		name, body string
 		code       int
@@ -531,20 +559,49 @@ func TestReadReceiptsAPI(t *testing.T) {
 		{"空", "", http.StatusBadRequest},
 		{"対応外", "text", http.StatusUnsupportedMediaType},
 		{"GIF", "GIF89a" + strings.Repeat("\x00", 16), http.StatusUnsupportedMediaType},
+		{"壊れた画像", "\x89PNG\r\n\x1a\nbroken", http.StatusBadRequest},
 		{"壊れたPDF", "%PDF-1.4\nbroken", http.StatusBadRequest},
-		{"大きすぎる", png + strings.Repeat("\x00", 20<<20), http.StatusRequestEntityTooLarge},
+		{"大きすぎる", img + strings.Repeat("\x00", 20<<20), http.StatusRequestEntityTooLarge},
 	} {
-		if rec := do(h, "POST", "/api/receipts/read", c.body); rec.Code != c.code {
-			t.Fatalf("%s が %d にならない: %d %s", c.name, c.code, rec.Code, rec.Body.String())
+		if rec := do(h, "POST", "/api/receipts", c.body); rec.Code != c.code {
+			t.Fatalf("%s が %d にならない: %d %s", c.name, c.code, rec.Code, rec.Body)
 		}
 	}
 
-	content.Store("JSONでない")
-	if rec := do(h, "POST", "/api/receipts/read", png); rec.Code != http.StatusBadGateway || rec.Body.Len() == 0 {
-		t.Fatalf("解釈できない応答が502にならない: %d", rec.Code)
+	rec := do(h, "POST", "/api/receipts", img)
+	var added []receipt.Job
+	if err := json.Unmarshal(rec.Body.Bytes(), &added); rec.Code != http.StatusAccepted || err != nil || len(added) != 1 {
+		t.Fatalf("取り込めない: %d %s", rec.Code, rec.Body)
 	}
-	ollama.Close()
-	if rec := do(h, "POST", "/api/receipts/read", png); rec.Code != http.StatusBadGateway {
-		t.Fatalf("接続できないLLMが502にならない: %d", rec.Code)
+	path := fmt.Sprintf("/api/receipts/%d", added[0].ID)
+	if list := waitReceipts(t, h); len(list) != 1 || list[0].Status != receipt.StatusFailed || list[0].Error == "" {
+		t.Fatalf("解釈できない応答が失敗にならない: %+v", list)
+	}
+
+	content.Store(`{"date":"2026-12-20","payee":"店","items":[{"purpose":"牛乳","unitPrice":198,"quantity":1}],"taxExcluded":true,"taxAmount":15}`)
+	if rec := do(h, "POST", path+"/retry", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("再試行できない: %d %s", rec.Code, rec.Body)
+	}
+	waitReceipts(t, h)
+	want := fmt.Sprintf(`[{"id":%d,"status":"done","receipt":{"date":"2026-12-20","payee":"店","items":[{"purpose":"牛乳","unitPrice":198,"quantity":1},{"purpose":"消費税","unitPrice":15,"quantity":1}]}}]`, added[0].ID)
+	if rec := do(h, "GET", "/api/receipts", ""); strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("読み取り結果が違う: %s", rec.Body)
+	}
+	if rec := do(h, "POST", path+"/retry", ""); rec.Code != http.StatusConflict {
+		t.Fatalf("成功したものの再試行が409にならない: %d", rec.Code)
+	}
+	if rec := do(h, "GET", path+"/image", ""); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/jpeg" || rec.Body.Len() == 0 {
+		t.Fatalf("画像を取得できない: %d %v", rec.Code, rec.Header())
+	}
+	if rec := do(h, "DELETE", path, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("削除できない: %d", rec.Code)
+	}
+	for _, c := range [][2]string{{"GET", path + "/image"}, {"POST", path + "/retry"}, {"DELETE", path}} {
+		if rec := do(h, c[0], c[1], ""); rec.Code != http.StatusNotFound {
+			t.Fatalf("消した後の %s %s が404にならない: %d", c[0], c[1], rec.Code)
+		}
+	}
+	if rec := do(h, "DELETE", "/api/receipts/x", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("不正なIDが400にならない: %d", rec.Code)
 	}
 }

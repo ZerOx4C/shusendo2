@@ -22,13 +22,13 @@ func init() {
 	_ = mime.AddExtensionType(".woff2", "font/woff2")
 }
 
-// New はルーティング済みのハンドラーを返す。rd はレシートの読み取りに使い、nil なら読み取りは 503 を返す。
-func New(db *sql.DB, rd *receipt.Reader) (http.Handler, error) {
+// New はルーティング済みのハンドラーを返す。rq はレシートの読み取りに使い、nil ならレシートのAPIは 503 を返す。
+func New(db *sql.DB, rq *receipt.Queue) (http.Handler, error) {
 	sub, err := fs.Sub(web.Static, "static")
 	if err != nil {
 		return nil, err
 	}
-	a := &api{db: db, receipts: rd}
+	a := &api{db: db, receipts: rq}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/transactions", a.listTransactions)
 	mux.HandleFunc("POST /api/transactions", a.addTransaction)
@@ -44,14 +44,18 @@ func New(db *sql.DB, rd *receipt.Reader) (http.Handler, error) {
 	mux.HandleFunc("GET /api/pins", a.listPins)
 	mux.HandleFunc("POST /api/pins", a.addPin)
 	mux.HandleFunc("DELETE /api/pins/{id}", a.deletePin)
-	mux.HandleFunc("POST /api/receipts/read", a.readReceipts)
+	mux.HandleFunc("GET /api/receipts", a.withReceipts(a.listReceipts))
+	mux.HandleFunc("POST /api/receipts", a.withReceipts(a.addReceipts))
+	mux.HandleFunc("GET /api/receipts/{id}/image", a.withReceipts(a.getReceiptImage))
+	mux.HandleFunc("POST /api/receipts/{id}/retry", a.withReceipts(a.retryReceipt))
+	mux.HandleFunc("DELETE /api/receipts/{id}", a.withReceipts(a.deleteReceipt))
 	mux.Handle("/", http.FileServerFS(sub))
 	return mux, nil
 }
 
 type api struct {
 	db       *sql.DB
-	receipts *receipt.Reader
+	receipts *receipt.Queue
 }
 
 func (a *api) listTransactions(w http.ResponseWriter, r *http.Request) {
@@ -365,13 +369,23 @@ var receiptTypes = map[string]bool{
 	"application/pdf": true,
 }
 
-// readReceipts は本文のファイル(画像は1レシート、PDFはページごとに1レシート)をLLMで読み取り、
-// {"receipts":[...]} の形でページ順に返す。
-func (a *api) readReceipts(w http.ResponseWriter, r *http.Request) {
-	if a.receipts == nil {
-		http.Error(w, "レシートの読み取りが設定されていない(SHUSENDO_OLLAMA_URL と SHUSENDO_OLLAMA_MODEL が必要)", http.StatusServiceUnavailable)
-		return
+// withReceipts は読み取りの設定が無ければ 503 を返し、あれば h を呼ぶ。
+func (a *api) withReceipts(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if a.receipts == nil {
+			http.Error(w, "レシートの読み取りが設定されていない(SHUSENDO_OLLAMA_URL と SHUSENDO_OLLAMA_MODEL が必要)", http.StatusServiceUnavailable)
+			return
+		}
+		h(w, r)
 	}
+}
+
+func (a *api) listReceipts(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.receipts.List())
+}
+
+// addReceipts は本文のファイル(画像は1枚、PDFはページごとに1枚)を取り込み、読み取りを待たずに返す。
+func (a *api) addReceipts(w http.ResponseWriter, r *http.Request) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxReceiptSize))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
@@ -391,19 +405,76 @@ func (a *api) readReceipts(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "対応していないファイルの形式: "+ctype, http.StatusUnsupportedMediaType)
 		return
 	}
-	list, err := a.receipts.Read(r.Context(), data, ctype)
+	jobs, err := a.receipts.Add(r.Context(), data, ctype)
 	if err != nil {
-		var llmErr *receipt.LLMError
-		switch {
-		case errors.Is(err, receipt.ErrInvalidPDF):
-			http.Error(w, err.Error(), http.StatusBadRequest)
-		case errors.As(err, &llmErr):
-			log.Printf("レシートを読み取れない: %v", err)
-			http.Error(w, err.Error(), http.StatusBadGateway)
-		default:
-			serverError(w, err)
-		}
+		receiptError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"receipts": list})
+	writeJSON(w, http.StatusAccepted, jobs)
+}
+
+func (a *api) getReceiptImage(w http.ResponseWriter, r *http.Request) {
+	id, ok := receiptID(w, r)
+	if !ok {
+		return
+	}
+	img, err := a.receipts.Image(id)
+	if err != nil {
+		receiptError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	// 同じIDの画像は変わらない
+	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	_, _ = w.Write(img)
+}
+
+func (a *api) retryReceipt(w http.ResponseWriter, r *http.Request) {
+	id, ok := receiptID(w, r)
+	if !ok {
+		return
+	}
+	if err := a.receipts.Retry(id); err != nil {
+		receiptError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) deleteReceipt(w http.ResponseWriter, r *http.Request) {
+	id, ok := receiptID(w, r)
+	if !ok {
+		return
+	}
+	if err := a.receipts.Delete(id); err != nil {
+		receiptError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// receiptID はパスのIDを返す。不正なら 400 を書いて false を返す。
+func receiptID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "IDが不正", http.StatusBadRequest)
+		return 0, false
+	}
+	return id, true
+}
+
+// receiptError はレシートの操作の失敗を、対応するステータスで返す。
+func receiptError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, receipt.ErrInvalidPDF), errors.Is(err, receipt.ErrInvalidImage):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, receipt.ErrNotFound):
+		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, receipt.ErrNotFailed):
+		http.Error(w, err.Error(), http.StatusConflict)
+	case errors.Is(err, receipt.ErrQueueFull):
+		http.Error(w, err.Error(), http.StatusInsufficientStorage)
+	default:
+		serverError(w, err)
+	}
 }

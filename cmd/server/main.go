@@ -20,12 +20,13 @@ func main() {
 	}
 	defer db.Close()
 
-	var rd *receipt.Reader
+	var rq *receipt.Queue
 	if cfg.OllamaURL != "" && cfg.OllamaModel != "" {
-		rd = receipt.NewReader(cfg.OllamaURL, cfg.OllamaModel)
+		rq = receipt.NewQueue(receipt.NewReader(cfg.OllamaURL, cfg.OllamaModel))
+		defer rq.Close()
 		log.Printf("レシート読み取り: %s (モデル: %s)", cfg.OllamaURL, cfg.OllamaModel)
 	}
-	h, err := handler.New(db, rd)
+	h, err := handler.New(db, rq)
 	if err != nil {
 		log.Fatalf("ハンドラーを作れない: %v", err)
 	}
