@@ -49,6 +49,13 @@ input, textarea, select, [contenteditable], [contenteditable] * {
   font: inherit;
   padding: 0.2rem 0.4rem;
 }
+/* 行ヘッダーはスクロール領域の外の別の表(#thead-wrap)に置き、縦スクロールバーが明細の横にだけ出るようにする。
+   右の罫線の幅(本体の縦スクロールバーの幅)と横スクロールの位置は app.js の linkHeader が本体に合わせる */
+.thead-wrap {
+  flex: none;
+  overflow: hidden;
+  border-right: 0 solid #eee;
+}
 /* 画面上部から行ヘッダーまでを固定し、この領域だけをスクロールさせる */
 #scroller {
   flex: 1;
@@ -65,9 +72,6 @@ table {
   font-size: small;
 }
 th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   background: #eee;
   padding: 0.5rem;
   border-bottom: 1px solid #ddd;
@@ -1013,23 +1017,31 @@ td.weight .cat-cell {
   padding-bottom: 0;
   justify-content: center;
 }
+/* 見出しの表(.thead-wrap)と明細のスクロール領域(.rc-scroll)を縦に並べて枠で囲む */
+.rc-table-box {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #999;
+  border-radius: 8px;
+}
 .rc-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border: 1px solid #999;
-  border-radius: 8px;
 }
+/* 見出しと明細を別の表にするので、列幅は colgroup で両方にそろえる */
 .rc-table {
-  table-layout: auto;
+  table-layout: fixed;
   min-width: 0;
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
 }
+.rc-table col.rc-col-qty { width: calc(6ch + 1rem); }
 .rc-table th {
-  position: sticky;
-  top: 0;
   text-align: left;
   font-weight: normal;
   font-size: 0.85em;

@@ -856,6 +856,24 @@ function renderRow(t, placeholder = false) {
   rowsEl.appendChild(tr);
 }
 
+// 見出しの表を入れた headWrap(overflow: hidden)を、明細のスクロール領域 body に合わせる。
+// 本体の縦スクロールバーの幅だけ headWrap の右の罫線を太くして表の幅をそろえ、横スクロールの位置を同期させる。
+// スクロールバーの出入りで body の内側の幅が変わるので、body と中身の大きさの変化を監視して測り直す
+function linkHeader(headWrap, body) {
+  const sync = () => {
+    const cs = getComputedStyle(body);
+    const bar = body.offsetWidth - body.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+    headWrap.style.borderRightWidth = Math.max(0, bar) + 'px';
+    headWrap.scrollLeft = body.scrollLeft;
+  };
+  body.addEventListener('scroll', () => { headWrap.scrollLeft = body.scrollLeft; });
+  const ro = new ResizeObserver(sync);
+  ro.observe(body);
+  for (const el of body.children) ro.observe(el);
+  sync();
+}
+linkHeader(document.getElementById('thead-wrap'), scroller);
+
 function scrollToBottom() {
   scroller.scrollTop = scroller.scrollHeight;
 }
@@ -1092,9 +1110,10 @@ document.getElementById('month-next').addEventListener('click', () => shiftMonth
 // 見出しは CSS で折り返さないようにしてあり、実際に描画された中身の幅を測る。
 // 列幅(table-layout: fixed)はセルの padding と罫線を含むので、それも足す。
 function updateCatColWidth() {
-  const col = document.querySelector('col.col-cat');
+  // 見出しの表と明細の表の両方の colgroup にある
+  const cols = document.querySelectorAll('col.col-cat');
   const th = document.querySelector('th:has(#cat-settings)');
-  if (!col || !th) return;
+  if (!cols.length || !th) return;
   const range = document.createRange();
   range.selectNodeContents(th);
   const thStyle = getComputedStyle(th);
@@ -1111,7 +1130,8 @@ function updateCatColWidth() {
     nameW = Math.max(nameW, ctx.measureText(c.name).width + iconW);
   }
   const cellW = categories.length ? nameW + rem + 2 : 0; // セルの padding と罫線
-  col.style.width = Math.ceil(Math.max(headW, cellW)) + 'px';
+  const w = Math.ceil(Math.max(headW, cellW)) + 'px';
+  for (const col of cols) col.style.width = w;
 }
 
 // アイコンフォントなどの読み込みが終わると見出しの幅が変わるので、測り直す
@@ -1901,11 +1921,28 @@ function renderReceipt() {
   head.appendChild(totalEl);
   receiptView.appendChild(head);
 
+  // 見出しは明細のスクロール領域の外の別の表に置き、列幅は同じ colgroup でそろえる
+  const box = document.createElement('div');
+  box.className = 'rc-table-box';
+  const headWrap = document.createElement('div');
+  headWrap.className = 'thead-wrap';
   const wrap = document.createElement('div');
   wrap.className = 'rc-scroll';
-  const table = document.createElement('table');
-  table.className = 'rc-table';
-  const hr = table.createTHead().insertRow();
+  const mkTable = () => {
+    const t = document.createElement('table');
+    t.className = 'rc-table';
+    const cg = document.createElement('colgroup');
+    for (const c of ['', 'col-money', 'rc-col-qty', 'col-del']) {
+      const col = document.createElement('col');
+      if (c) col.className = c;
+      cg.appendChild(col);
+    }
+    t.appendChild(cg);
+    return t;
+  };
+  const headTable = mkTable();
+  const table = mkTable();
+  const hr = headTable.createTHead().insertRow();
   for (const h of ['用途', '単価', '件数', '']) {
     const th = document.createElement('th');
     th.textContent = h;
@@ -1977,8 +2014,11 @@ function renderReceipt() {
   };
   for (const it of rc.items) addRow(it, true);
   addRow(newReceiptRow(), false);
+  headWrap.appendChild(headTable);
   wrap.appendChild(table);
-  receiptView.appendChild(wrap);
+  box.append(headWrap, wrap);
+  receiptView.appendChild(box);
+  linkHeader(headWrap, wrap);
 }
 
 async function receiptFetch(path, opt) {
