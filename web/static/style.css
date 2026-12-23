@@ -10,6 +10,12 @@ body {
   -webkit-user-select: none;
   user-select: none;
 }
+/* トップレイヤーの dialog にも明示する */
+dialog {
+  -webkit-user-select: none;
+  user-select: none;
+}
+dialog input, dialog textarea, dialog select,
 input, textarea, select, [contenteditable], [contenteditable] * {
   -webkit-user-select: text;
   user-select: text;
