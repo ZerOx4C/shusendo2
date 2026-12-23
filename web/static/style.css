@@ -475,6 +475,7 @@ button:focus-visible {
 #import-dialog,
 #receipt-dialog,
 #cat-import-dialog,
+#delete-dialog,
 #weight-dialog {
   box-sizing: border-box;
   width: min(36rem, calc(100vw - 2rem));
@@ -489,6 +490,7 @@ button:focus-visible {
 #import-dialog::backdrop,
 #receipt-dialog::backdrop,
 #cat-import-dialog::backdrop,
+#delete-dialog::backdrop,
 #weight-dialog::backdrop {
   background: rgb(0 0 0 / 0.5);
 }
@@ -498,6 +500,7 @@ button:focus-visible {
 #import-dialog h2,
 #receipt-dialog h2,
 #cat-import-dialog h2,
+#delete-dialog h2,
 #weight-dialog h2 {
   margin: 0 0 0.5rem;
   font-size: 1.1em;
@@ -781,6 +784,13 @@ button:focus-visible {
 }
 #icon-dialog .icon-none {
   margin-right: auto;
+}
+#delete-dialog {
+  width: min(22rem, calc(100vw - 2rem));
+}
+#delete-message {
+  margin: 0 0 0.75rem;
+  overflow-wrap: anywhere;
 }
 /* 詳細設定ダイアログの重みの行 */
 #weight-dialog {

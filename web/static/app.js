@@ -363,6 +363,21 @@ function openWeightDialog(title, rows, current, allowEmpty, onOk) {
 document.getElementById('weight-cancel').addEventListener('click', () => wDialog.close());
 document.getElementById('weight-ok').addEventListener('click', () => { if (wOnOk) wOnOk(); });
 
+// 削除確認ダイアログ。「削除」で onOk を呼ぶ。キャンセル・Esc では何もしない
+const dDialog = document.getElementById('delete-dialog');
+const dMessage = document.getElementById('delete-message');
+let dOnOk = null;
+function openDeleteDialog(message, onOk) {
+  dMessage.textContent = message;
+  dOnOk = onOk;
+  dDialog.showModal();
+}
+document.getElementById('delete-cancel').addEventListener('click', () => dDialog.close());
+document.getElementById('delete-ok').addEventListener('click', () => {
+  dDialog.close();
+  if (dOnOk) dOnOk();
+});
+
 // 立替(key='payer')・負担(key='burden')のセルを作る。分類セルと同じ形のポップアップメニューで、
 // メンバー(負担は先頭に家計)と「詳細設定」を選ばせる。選んで値が変わったら onPick を呼ぶ
 function buildWeightCell(td, t, key, onPick, isShown = () => true) {
@@ -654,7 +669,10 @@ function renderRow(t, placeholder = false) {
       showStatus('削除に失敗しました: ' + e.message);
     }
   };
-  delBtn.addEventListener('click', remove);
+  delBtn.addEventListener('click', () => {
+    const info = [t.date, t.payee, t.purpose].filter((x) => x).join(' ');
+    openDeleteDialog(info ? '「' + info + '」を削除しますか?' : 'この取引を削除しますか?', remove);
+  });
 
   tr.addEventListener('input', activate);
   tr.addEventListener('input', updatePin);
