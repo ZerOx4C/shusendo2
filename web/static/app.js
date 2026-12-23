@@ -1895,13 +1895,29 @@ function showReceiptReview(on) {
   if (!on) receiptCur = null;
 }
 
-function openReceipt(job) {
+let receiptOpenJob = null; // 開いたときの job(リセット用)
+
+// buildReceiptCur は読み取り結果から編集用の状態を組み立てる。
+function buildReceiptCur(job) {
   const r = job.receipt;
-  receiptCur = {
+  return {
     id: job.id, date: r.date, payee: r.payee, total: r.total,
     payer: [], burden: defaultBurden(),
     items: r.items.map(newReceiptRow),
   };
+}
+
+function resetReceipt() {
+  if (!receiptOpenJob) return;
+  receiptCur = buildReceiptCur(receiptOpenJob);
+  receiptError.textContent = '';
+  receiptOk.disabled = false;
+  renderReceipt();
+}
+
+function openReceipt(job) {
+  receiptOpenJob = job;
+  receiptCur = buildReceiptCur(job);
   receiptError.textContent = '';
   receiptOk.disabled = false;
   receiptImage.classList.remove('zoom');
@@ -1992,5 +2008,6 @@ document.getElementById('receipt-back').addEventListener('click', () => {
   receiptError.textContent = '';
   showReceiptReview(false);
 });
+document.getElementById('receipt-reset').addEventListener('click', resetReceipt);
 receiptOk.addEventListener('click', runReceiptImport);
 loadReceipts().catch(() => {}); // 確認待ちの件数を出す。読み取りが未設定なら何も出さない
