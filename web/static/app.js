@@ -1731,40 +1731,73 @@ function renderReceipt() {
     hr.appendChild(th);
   }
   const tb = table.createTBody();
-  for (const it of rc.items) {
+  // 末尾には常に空行を1行出す。入力すると行(rc.items)に加わり、その下にまた空行が出る
+  const addRow = (it, committed) => {
     const tr = tb.insertRow();
     const td1 = tr.insertCell();
-    td1.appendChild(mkInput('text', it.purpose, '', (v) => { it.purpose = v; }, '用途'));
-    const intOf = (v) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? n : 0; };
     const tdP = tr.insertCell();
     tdP.className = 'num';
-    tdP.appendChild(mkInput('number', String(it.unitPrice), 'num', (v) => { it.unitPrice = intOf(v); showTotal(); }, '単価'));
     const tdQ = tr.insertCell();
     tdQ.className = 'num';
-    tdQ.appendChild(mkInput('number', String(it.quantity), 'qty', (v) => { it.quantity = intOf(v); showTotal(); }, '件数'));
+    const tdD = tr.insertCell();
+    tdD.className = 'del';
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'ti ti-trash';
     del.title = '行を削除';
+    del.hidden = !committed;
     del.addEventListener('click', () => {
       rc.items.splice(rc.items.indexOf(it), 1);
-      renderReceipt();
+      tr.remove();
+      showTotal();
     });
-    const tdD = tr.insertCell();
-    tdD.className = 'del';
     tdD.appendChild(del);
-  }
+    let showQ = () => {};
+    const commit = () => {
+      if (committed) return;
+      committed = true;
+      rc.items.push(it);
+      del.hidden = false;
+      addRow(newReceiptRow(), false);
+      showQ();
+    };
+    const intOf = (v) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? n : 0; };
+    const purpose = mkInput('text', it.purpose, '', (v) => { it.purpose = v; commit(); showTotal(); }, '用途');
+    td1.appendChild(purpose);
+
+    // 数値欄: 編集していないときは記号付き、フォーカス中は数字だけ
+    const numInput = (key, label, text) => {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.inputMode = 'numeric';
+      input.setAttribute('aria-label', label);
+      const show = () => { input.value = text(false); };
+      input.addEventListener('focus', () => {
+        input.value = text(true);
+        input.select();
+      });
+      input.addEventListener('blur', show);
+      input.addEventListener('input', () => {
+        const neg = key === 'unitPrice' && input.value.trim().startsWith('-');
+        const digits = (neg ? '-' : '') + input.value.replace(/[^0-9]/g, '');
+        if (digits !== input.value) input.value = digits;
+        it[key] = intOf(digits);
+        commit();
+        showTotal();
+      });
+      show();
+      return { input, show };
+    };
+    const price = numInput('unitPrice', '単価', (focus) => (it.unitPrice === 0 ? '' : focus ? String(it.unitPrice) : formatYen(it.unitPrice)));
+    const qty = numInput('quantity', '件数', (focus) => (!committed ? '' : focus ? String(it.quantity) : 'x ' + it.quantity));
+    showQ = qty.show;
+    tdP.appendChild(price.input);
+    tdQ.appendChild(qty.input);
+  };
+  for (const it of rc.items) addRow(it, true);
+  addRow(newReceiptRow(), false);
   wrap.appendChild(table);
   receiptView.appendChild(wrap);
-  const add = document.createElement('button');
-  add.type = 'button';
-  add.className = 'rc-add';
-  add.textContent = '行を追加';
-  add.addEventListener('click', () => {
-    rc.items.push(newReceiptRow());
-    renderReceipt();
-  });
-  receiptView.appendChild(add);
 }
 
 async function receiptFetch(path, opt) {
@@ -1898,7 +1931,7 @@ async function addReceiptFiles(files) {
 async function runReceiptImport() {
   receiptError.textContent = '';
   const rc = receiptCur;
-  const list = rc.items.map((it) => ({
+  const list = rc.items.filter((it) => it.purpose.trim() !== '' || it.unitPrice !== 0).map((it) => ({
     date: rc.date, payee: rc.payee, purpose: it.purpose, unitPrice: it.unitPrice, taxRate: 0,
     quantity: it.quantity, note: '', category: guessCategory({ purpose: it.purpose }),
     payer: rc.payer, burden: rc.burden, accountMonth: viewMonth,

@@ -904,10 +904,19 @@ td.weight .cat-cell {
   #receipt-image {
     height: 35vh;
   }
+  #receipt-view {
+    height: 60vh;
+  }
+}
+#receipt-view {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 70vh;
 }
 .rc-head {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto 1fr;
   gap: 0.5rem;
   align-items: center;
   margin-bottom: 0.5rem;
@@ -917,26 +926,63 @@ td.weight .cat-cell {
   align-items: center;
   gap: 0.3rem;
 }
-.rc-weight {
-  display: inline-block;
-  min-width: 6rem;
+/* 日付・取引先・立替・負担の入力欄は同じ見た目と高さにそろえる */
+.rc-date,
+.rc-weight,
+.rc-head > label > input {
+  box-sizing: border-box;
+  height: 2.4rem;
   border: 1px solid #999;
   border-radius: 6px;
+  background: #fff;
+}
+.rc-head > label > input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0.5rem;
+  font: inherit;
+}
+.rc-date {
+  display: flex;
+  align-items: center;
+  min-width: 11rem;
+}
+.rc-date > div {
+  flex: 1;
+}
+.rc-weight {
+  display: flex;
+  align-items: stretch;
+  min-width: 6rem;
+}
+.rc-weight > div {
+  flex: 1;
+  position: relative;
+}
+.rc-weight .cat-cell {
+  height: 100%;
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  justify-content: center;
 }
 .rc-scroll {
-  max-height: 50vh;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
-  padding-bottom: 12rem;
-  margin-bottom: -12rem;
+  border: 1px solid #999;
+  border-radius: 8px;
 }
 .rc-table {
   table-layout: auto;
   min-width: 0;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   width: 100%;
 }
 .rc-table th {
-  position: static;
+  position: sticky;
+  top: 0;
   text-align: left;
   font-weight: normal;
   font-size: 0.85em;
@@ -951,24 +997,20 @@ td.weight .cat-cell {
 .rc-table td.num input {
   text-align: right;
 }
-.rc-date {
-  border: 1px solid #999;
-  border-radius: 6px;
-  background: #fff;
-}
 .rc-date .date {
-  width: 11rem;
+  width: 100%;
 }
 .rc-date input[type=text] {
   box-sizing: border-box;
   min-width: 0;
   flex: 1;
   border: 0;
-  padding: 0.4rem 0.5rem;
+  padding: 0 0.5rem;
   font: inherit;
   background: transparent;
 }
 .rc-total {
+  grid-column: 1 / -1;
   margin-left: auto;
   font-weight: bold;
   white-space: nowrap;
@@ -976,8 +1018,4 @@ td.weight .cat-cell {
 .rc-mismatch {
   margin-right: 0.75rem;
   color: #b00020;
-}
-.rc-add {
-  font: inherit;
-  padding: 0.35rem 0.6rem;
 }
