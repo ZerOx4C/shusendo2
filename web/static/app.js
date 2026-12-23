@@ -2192,3 +2192,19 @@ document.getElementById('receipt-back').addEventListener('click', () => {
 document.getElementById('receipt-reset').addEventListener('click', resetReceipt);
 receiptOk.addEventListener('click', runReceiptImport);
 loadReceipts().catch(() => {}); // 確認待ちの件数を出す。読み取りが未設定なら何も出さない
+
+// 全ダイアログ共通: 背景(backdrop)のクリックで閉じる。キャンセルボタンと同じく close() のみ行う。
+// 押下と解放の両方がダイアログの矩形の外のときだけ閉じる(中からのドラッグ終了では閉じない)。
+function closeOnBackdropClick(dialog) {
+  const outside = (e) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let downOutside = false;
+  dialog.addEventListener('pointerdown', (e) => { downOutside = outside(e); });
+  dialog.addEventListener('click', (e) => {
+    if (downOutside && e.target === dialog && outside(e)) dialog.close();
+    downOutside = false;
+  });
+}
+document.querySelectorAll('dialog').forEach(closeOnBackdropClick);
