@@ -136,6 +136,9 @@ td.pin button:disabled:hover {
 tr.placeholder input, tr.placeholder .cat-name {
   color: #888;
 }
+tr.placeholder .cat-icon {
+  color: #bbb;
+}
 td input {
   box-sizing: border-box;
   width: 100%;
@@ -263,6 +266,7 @@ td.category {
 }
 /* 分類のアイコン(セル・メニュー共通)。アイコンなしの項目も同じ幅の空きにする */
 .cat-icon {
+  color: #999;
   flex-shrink: 0;
   display: inline-block;
   width: 1.1rem;
