@@ -107,6 +107,8 @@ td.del button:hover {
 }
 /* 行を掴む部分(先頭の列)。touch-action は掴む部分にだけ付ける */
 col.col-grip { width: 2rem; }
+th.th-grip { padding-left: 0; padding-right: 0; text-align: center; }
+th.th-grip .hdr-btn { padding: 0.1rem; }
 td.grip {
   text-align: center;
 }
@@ -827,7 +829,7 @@ td.weight .cat-cell {
   font: inherit;
   padding: 0.2rem 0.6rem;
 }
-.month-bar #auto-sort {
+.month-bar #receipt-open {
   margin-left: auto;
 }
 #import-text,
