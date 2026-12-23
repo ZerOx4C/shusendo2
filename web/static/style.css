@@ -112,6 +112,10 @@ td.del button {
   color: #b00020;
   padding: 0.6rem 0.5rem;
 }
+td.del button[hidden] {
+  display: none;
+}
+
 td.del button:hover {
   background: #fbecee;
 }

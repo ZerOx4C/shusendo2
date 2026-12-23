@@ -1965,7 +1965,9 @@ function renderReceipt() {
     del.title = '行を削除';
     del.hidden = !committed;
     del.addEventListener('click', () => {
-      rc.items.splice(rc.items.indexOf(it), 1);
+      const idx = rc.items.indexOf(it);
+      if (idx < 0) return;
+      rc.items.splice(idx, 1);
       tr.remove();
       showTotal();
     });
