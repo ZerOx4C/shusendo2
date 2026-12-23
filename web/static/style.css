@@ -105,6 +105,39 @@ td.del button {
 td.del button:hover {
   background: #fbecee;
 }
+/* 行を掴む部分(先頭の列)。touch-action は掴む部分にだけ付ける */
+col.col-grip { width: 2rem; }
+td.grip {
+  text-align: center;
+}
+td.grip button {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: grab;
+  font-size: 1rem;
+  color: #888;
+  padding: 0.6rem 0.3rem;
+  touch-action: none;
+  user-select: none;
+}
+td.grip button:hover {
+  background: #e8e8e8;
+}
+#rows.dragging tr.lifted {
+  position: relative;
+  z-index: 3;
+  background: #fff;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+}
+#rows.dragging tr.lifted td.grip button {
+  cursor: grabbing;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #rows.dragging tr:not(.lifted) {
+    transition: transform 150ms ease;
+  }
+}
 /* ピン留めボタン(左端の列) */
 col.col-pin { width: 2.5rem; }
 td.pin {
@@ -794,7 +827,7 @@ td.weight .cat-cell {
   font: inherit;
   padding: 0.2rem 0.6rem;
 }
-.month-bar #receipt-open {
+.month-bar #auto-sort {
   margin-left: auto;
 }
 #import-text,

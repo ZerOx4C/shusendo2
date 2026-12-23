@@ -562,6 +562,15 @@ function renderRow(t, placeholder = false) {
   const isShown = (key) => creating !== null || touched[key];
   const renders = {};
   // 左端のピン留めボタン。保存済みの行とプレースホルダー行にだけ出す
+  const gripTd = document.createElement('td');
+  gripTd.className = 'grip';
+  const gripBtn = document.createElement('button');
+  gripBtn.type = 'button';
+  gripBtn.className = 'ti ti-grip-vertical';
+  gripBtn.title = '掴んで上下に動かす';
+  gripBtn.setAttribute('aria-label', '行を動かす');
+  gripBtn.addEventListener('pointerdown', (e) => startRowDrag(e, tr, gripBtn));
+  tr._t = t;
   const pinTd = document.createElement('td');
   pinTd.className = 'pin';
   const pinBtn = document.createElement('button');
@@ -575,7 +584,8 @@ function renderRow(t, placeholder = false) {
   };
   pinBtn.addEventListener('click', () => togglePin(t));
   if (t.id !== undefined || placeholder) pinTd.appendChild(pinBtn);
-  tr.appendChild(pinTd);
+  if (t.id !== undefined && !placeholder) gripTd.appendChild(gripBtn);
+  tr.append(gripTd, pinTd);
   const delTd = document.createElement('td');
   delTd.className = 'del';
   const delBtn = document.createElement('button');
@@ -618,6 +628,7 @@ function renderRow(t, placeholder = false) {
     for (const k in renders) renders[k]();
     delTd.appendChild(delBtn);
     pinTd.appendChild(pinBtn);
+    gripTd.appendChild(gripBtn);
     if (placeholder) {
       placeholder = false;
       tr.classList.remove('placeholder');
@@ -867,24 +878,176 @@ function renderRows() {
   rowsEl.textContent = '';
   // 日付ではなく計上月で絞る。計上月が空の行(移行前からある日付が空の行と保存前の行)はどの月にも出す
   const inMonth = (t) => t.accountMonth === '' || t.accountMonth === viewMonth;
-  // ピン留めした組を先頭に置く。その月に同じ組の取引があればその行を、無ければプレースホルダー行を出す
-  // (保存前の入力途中の行は末尾の入力行として残すので対象外)
-  const placed = new Set();
+  // ピン留めした組の取引がその月に無ければ、プレースホルダー行を先頭に出す(保存前の入力途中の行は対象外)。
+  // 保存済みの取引は手動の順(transactions の順)のまま出す
   for (const p of pins) {
-    const matches = transactions.filter((t) => t.id !== undefined && inMonth(t) && findPin(t) === p);
-    if (matches.length === 0) {
-      renderRow({ ...newBlank(), payee: p.payee, purpose: p.purpose, category: p.category }, true);
-      continue;
-    }
-    for (const t of matches) {
-      placed.add(t);
-      renderRow(t);
-    }
+    const has = transactions.some((t) => t.id !== undefined && inMonth(t) && findPin(t) === p);
+    if (!has) renderRow({ ...newBlank(), payee: p.payee, purpose: p.purpose, category: p.category }, true);
   }
   for (const t of transactions) {
-    if (!placed.has(t) && inMonth(t)) renderRow(t);
+    if (inMonth(t)) renderRow(t);
   }
   if (!pending) addRow(newBlank());
+}
+
+// 表示中の月の保存済みの取引(transactions の順)
+function monthSaved() {
+  return transactions.filter((t) => t.id !== undefined && (t.accountMonth === '' || t.accountMonth === viewMonth));
+}
+
+// 表示中の月の保存済みの取引を list の順にする。ほかの取引の位置は変えない
+function applyMonthOrder(list) {
+  const set = new Set(list);
+  let k = 0;
+  for (let i = 0; i < transactions.length; i++) {
+    if (set.has(transactions[i])) transactions[i] = list[k++];
+  }
+}
+
+// 表示中の月の保存済みの取引のIDを今の順で保存する。失敗したら prev の並びに戻す
+async function saveOrder(prev) {
+  try {
+    const res = await fetch('/api/transactions/order', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(monthSaved().map((t) => t.id)),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    statusEl.textContent = '';
+  } catch (e) {
+    transactions.splice(0, transactions.length, ...prev);
+    const top = scroller.scrollTop;
+    renderRows();
+    scroller.scrollTop = top;
+    statusEl.textContent = '並べ替えの保存に失敗しました: ' + e.message;
+  }
+}
+
+// 自動ソート。ピン留め → 日付(空は後ろ) → 今の手動の順
+async function autoSort() {
+  const prev = transactions.slice();
+  const list = monthSaved().map((t, i) => ({ t, i }));
+  list.sort((a, b) => {
+    const pa = findPin(a.t) !== undefined ? 0 : 1;
+    const pb = findPin(b.t) !== undefined ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+    const da = a.t.date, db = b.t.date;
+    if (da !== db) {
+      if (da === '') return 1;
+      if (db === '') return -1;
+      return da < db ? -1 : 1;
+    }
+    return a.i - b.i;
+  });
+  applyMonthOrder(list.map((x) => x.t));
+  const top = scroller.scrollTop;
+  renderRows();
+  scroller.scrollTop = top;
+  await saveOrder(prev);
+}
+document.getElementById('auto-sort').addEventListener('click', autoSort);
+
+// 取引行のドラッグ中の状態。ドラッグ中でなければ null
+let rowDrag = null;
+
+// 掴む部分の pointerdown でドラッグを始める(分類設定の startCatDrag と同じ作り)。
+// 動かす間は transform だけを変え、離したときに1回だけ DOM と transactions の順を入れ替える。
+// 動かせるのは保存済みの行どうしの間だけで、プレースホルダー行と末尾の空行の間や下には入れない
+function startRowDrag(e, row, grip) {
+  if (rowDrag || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  e.preventDefault();
+  grip.focus();
+  const rows = [...rowsEl.children].filter((r) => r._t && r._t.id !== undefined && !r.classList.contains('placeholder'));
+  const from = rows.indexOf(row);
+  if (from < 0) return;
+  const baseTop = () => scroller.getBoundingClientRect().top - scroller.clientTop;
+  const contentY = (clientY) => clientY - baseTop() + scroller.scrollTop;
+  const tops = rows.map((r) => r.getBoundingClientRect().top - baseTop() + scroller.scrollTop);
+  const hs = rows.map((r) => r.getBoundingClientRect().height);
+  const mids = rows.map((r, i) => tops[i] + hs[i] / 2);
+  const h = hs[from];
+  const last = rows.length - 1;
+  const minDy = tops[0] - tops[from];
+  const maxDy = tops[last] + hs[last] - h - tops[from];
+  const d = { pointerId: e.pointerId, clientY: e.clientY, startY: contentY(e.clientY), to: from, raf: 0 };
+  rowDrag = d;
+  grip.setPointerCapture(e.pointerId);
+  rowsEl.classList.add('dragging');
+  row.classList.add('lifted');
+
+  const update = () => {
+    const dy = Math.min(maxDy, Math.max(minDy, contentY(d.clientY) - d.startY));
+    row.style.transform = `translateY(${dy}px)`;
+    const top = tops[from] + dy;
+    const bottom = top + h;
+    let to = from;
+    while (to > 0 && top < mids[to - 1]) to--;
+    while (to < last && bottom > mids[to + 1]) to++;
+    d.to = to;
+    rows.forEach((r, i) => {
+      if (i === from) return;
+      let shift = 0;
+      if (from < to && i > from && i <= to) shift = -h;
+      if (to < from && i >= to && i < from) shift = h;
+      r.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  };
+  // #scroller の上端・下端に近づけたら自動でスクロールする
+  const autoScroll = () => {
+    d.raf = 0;
+    const rect = scroller.getBoundingClientRect();
+    const edge = Math.min(40, rect.height / 4);
+    let v = 0;
+    if (d.clientY < rect.top + edge) v = -Math.ceil((rect.top + edge - d.clientY) / 4);
+    else if (d.clientY > rect.bottom - edge) v = Math.ceil((d.clientY - (rect.bottom - edge)) / 4);
+    if (v === 0) return;
+    const before = scroller.scrollTop;
+    scroller.scrollTop += Math.max(-20, Math.min(20, v));
+    if (scroller.scrollTop !== before) update();
+    d.raf = requestAnimationFrame(autoScroll);
+  };
+  const onMove = (ev) => {
+    if (ev.pointerId !== d.pointerId) return;
+    d.clientY = ev.clientY;
+    update();
+    if (!d.raf) d.raf = requestAnimationFrame(autoScroll);
+  };
+  const finish = (commit) => {
+    if (rowDrag !== d) return;
+    rowDrag = null;
+    if (d.raf) cancelAnimationFrame(d.raf);
+    grip.removeEventListener('pointermove', onMove);
+    grip.removeEventListener('pointerup', onUp);
+    grip.removeEventListener('pointercancel', onCancel);
+    grip.removeEventListener('lostpointercapture', onCancel);
+    rowsEl.classList.remove('dragging');
+    row.classList.remove('lifted');
+    for (const r of rows) r.style.transform = '';
+    if (commit && d.to !== from) {
+      const prev = transactions.slice();
+      rowsEl.insertBefore(row, d.to > from ? rows[d.to].nextSibling : rows[d.to]);
+      const list = rows.map((r) => r._t);
+      const [t] = list.splice(from, 1);
+      list.splice(d.to, 0, t);
+      applyMonthOrder(list);
+      grip.focus();
+      saveOrder(prev);
+    }
+  };
+  const onUp = (ev) => {
+    if (ev.pointerId !== d.pointerId) return;
+    d.clientY = ev.clientY;
+    update();
+    finish(true);
+  };
+  const onCancel = (ev) => {
+    if (ev.pointerId !== d.pointerId) return;
+    finish(false);
+  };
+  grip.addEventListener('pointermove', onMove);
+  grip.addEventListener('pointerup', onUp);
+  grip.addEventListener('pointercancel', onCancel);
+  grip.addEventListener('lostpointercapture', onCancel);
 }
 
 function setMonth(m) {
