@@ -18,10 +18,11 @@
 | パス | 内容 |
 |---|---|
 | `GET /` ほか | 埋め込んだ静的ファイルを返す(`/` は `index.html`) |
-| `GET /api/transactions` | 取引の一覧を表示順(日付の昇順→IDの昇順、日付が空の行は末尾)の配列で返す |
-| `POST /api/transactions` | 取引を追加し、採番済みの取引を `201` で返す。本文が空なら空の行を追加する |
-| `POST /api/transactions/import` | 取引(`POST /api/transactions` と同じ形)の配列をまとめて追加し、採番済みの取引の配列を送った順で `201` で返す。全件を1つのDBトランザクションで追加し、1件でも不正なら `400` で1件も追加しない。配列でない本文(`null` を含む)は `400`、空配列なら何もせず空配列を返す |
-| `PUT /api/transactions/{id}` | 取引の全項目を本文の内容で置き換え、更新後の取引を返す。無いIDは `404` |
+| `GET /api/transactions` | 取引の一覧を手動の並び順(`sort_order` の昇順、同じ値ならIDの昇順)の配列で返す。並び順の値はJSONに含めない |
+| `POST /api/transactions` | 取引を追加し、採番済みの取引を `201` で返す。本文が空なら空の行を追加する。並びは末尾(既存の最大値+1) |
+| `POST /api/transactions/import` | 取引(`POST /api/transactions` と同じ形)の配列をまとめて追加し、採番済みの取引の配列を送った順で `201` で返す。並びは末尾に送った順で置く。全件を1つのDBトランザクションで追加し、1件でも不正なら `400` で1件も追加しない。配列でない本文(`null` を含む)は `400`、空配列なら何もせず空配列を返す |
+| `PUT /api/transactions/order` | 本文の取引IDの配列の順に、その取引たちを並べ替え、本文なしの `204` を返す。送った取引が今持っている並び順の値を小さい順に送った順で配り直すので、送っていない取引(ほかの月の取引など)の位置は変わらない。1つのDBトランザクションで行い、IDの重複・存在しないID・配列でない本文(`null` を含む)は `400` で何も変えない。空配列なら何もしない |
+| `PUT /api/transactions/{id}` | 取引の全項目を本文の内容で置き換え、更新後の取引を返す。並び順は変えない。無いIDは `404` |
 | `DELETE /api/transactions/{id}` | 取引を削除し、本文なしの `204` を返す。IDが不正なら `400`、無いIDは `404` |
 | `GET /api/categories` | 分類の一覧を表示順の配列で返す |
 | `PUT /api/categories` | 本文の分類の配列で一覧全体を置き換え、置き換え後の一覧を返す(下記) |
@@ -71,7 +72,7 @@
 
 ## 3. テーブル
 
-起動時に `CREATE TABLE IF NOT EXISTS` で作る。後から足した列(transactions の `tax_rate`、`category`、`payer`、`burden`、`account_month`、categories の `icon`、members の `icon`、`icon_type`、`icon_version`)が古いDBファイルに無ければ、起動時に `ALTER TABLE ... ADD COLUMN` で足す(既存の行は列の既定値になる。`payer` は未設定、`burden` は家計のみ、分類はアイコンなし、メンバーはアイコン未設定)。`account_month` を足したときは、既存の行に日付の年月(`substr(date,1,7)`)を入れる(日付が空の行は空のまま)。
+起動時に `CREATE TABLE IF NOT EXISTS` で作る。後から足した列(transactions の `tax_rate`、`category`、`payer`、`burden`、`account_month`、`sort_order`、categories の `icon`、members の `icon`、`icon_type`、`icon_version`)が古いDBファイルに無ければ、起動時に `ALTER TABLE ... ADD COLUMN` で足す(既存の行は列の既定値になる。`payer` は未設定、`burden` は家計のみ、分類はアイコンなし、メンバーはアイコン未設定)。`account_month` を足したときは、既存の行に日付の年月(`substr(date,1,7)`)を入れる(日付が空の行は空のまま)。`sort_order` を足したときは、既存の行に以前の表示順(`date = '', date, id` の順)で1からの連番を入れ、移行直後の並びを変えない。
 
 ### transactions(取引)
 
@@ -89,6 +90,7 @@
 | `payer` | TEXT NOT NULL DEFAULT '[]' | 立替(取引のJSONの `payer` と同じ形のJSON文字列) |
 | `burden` | TEXT NOT NULL DEFAULT '[{"memberId":0,"weight":1}]' | 負担(取引のJSONの `burden` と同じ形のJSON文字列。既定は家計のみ) |
 | `account_month` | TEXT NOT NULL DEFAULT '' | 計上月(`YYYY-MM`。未設定は空) |
+| `sort_order` | INTEGER NOT NULL DEFAULT 0 | 手動の並び順(昇順)。追加時は既存の最大値+1、`PUT /api/transactions/order` で変える |
 
 総額は単価×件数で求めるため保存しない。
 

@@ -33,6 +33,7 @@ func New(db *sql.DB, rq *receipt.Queue) (http.Handler, error) {
 	mux.HandleFunc("GET /api/transactions", a.listTransactions)
 	mux.HandleFunc("POST /api/transactions", a.addTransaction)
 	mux.HandleFunc("POST /api/transactions/import", a.importTransactions)
+	mux.HandleFunc("PUT /api/transactions/order", a.reorderTransactions)
 	mux.HandleFunc("PUT /api/transactions/{id}", a.updateTransaction)
 	mux.HandleFunc("DELETE /api/transactions/{id}", a.deleteTransaction)
 	mux.HandleFunc("GET /api/categories", a.listCategories)
@@ -137,6 +138,30 @@ func (a *api) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
+}
+
+// reorderTransactions は本文の取引IDの配列の順に、その取引たちを並べ替える。
+// 送っていない取引の位置は変わらない。不正な入力は何も変えず 400 にする。
+func (a *api) reorderTransactions(w http.ResponseWriter, r *http.Request) {
+	var ids []int64
+	if err := json.NewDecoder(r.Body).Decode(&ids); err != nil {
+		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if ids == nil {
+		http.Error(w, "取引IDの配列が無い", http.StatusBadRequest)
+		return
+	}
+	if err := store.ReorderTransactions(a.db, ids); err != nil {
+		var invalid *store.InvalidOrderError
+		if errors.As(err, &invalid) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // deleteTransaction は取引を削除する。

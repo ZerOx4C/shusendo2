@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	_ "modernc.org/sqlite" // CGO不要のSQLiteドライバ
@@ -34,7 +35,8 @@ CREATE TABLE IF NOT EXISTS transactions (
 	category   TEXT    NOT NULL DEFAULT '',
 	payer      TEXT    NOT NULL DEFAULT '` + defaultPayerJSON + `',
 	burden     TEXT    NOT NULL DEFAULT '` + defaultBurdenJSON + `',
-	account_month TEXT NOT NULL DEFAULT ''
+	account_month TEXT NOT NULL DEFAULT '',
+	sort_order INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS categories (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -188,8 +190,13 @@ func Open(dataDir string) (*sql.DB, error) {
 
 // migrate は古いDBファイルに無い列を足し(既存の行の値は列の既定値になる)、件数が0の取引を1にする。
 // 計上月の列を足したときは、既存の行に日付の年月を入れる(日付が空なら空のまま)。
+// 手動の並び順の列を足したときは、既存の行に以前の表示順(日付の昇順、空は末尾、同じならID順)で連番を入れる。
 func migrate(db *sql.DB) error {
 	hasAccountMonth, err := hasColumn(db, "transactions", "account_month")
+	if err != nil {
+		return err
+	}
+	hasSortOrder, err := hasColumn(db, "transactions", "sort_order")
 	if err != nil {
 		return err
 	}
@@ -199,12 +206,20 @@ func migrate(db *sql.DB) error {
 		{"payer", "TEXT NOT NULL DEFAULT '" + defaultPayerJSON + "'"},
 		{"burden", "TEXT NOT NULL DEFAULT '" + defaultBurdenJSON + "'"},
 		{"account_month", "TEXT NOT NULL DEFAULT ''"},
+		{"sort_order", "INTEGER NOT NULL DEFAULT 0"},
 	}
 	if err := addColumns(db, "transactions", columns); err != nil {
 		return err
 	}
 	if !hasAccountMonth {
 		if _, err := db.Exec(`UPDATE transactions SET account_month = substr(date, 1, 7) WHERE date <> ''`); err != nil {
+			return err
+		}
+	}
+	if !hasSortOrder {
+		if _, err := db.Exec(`UPDATE transactions SET sort_order = (
+			SELECT r.n FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY date = '', date, id) AS n FROM transactions) r
+			WHERE r.id = transactions.id)`); err != nil {
 			return err
 		}
 	}
@@ -254,11 +269,10 @@ func hasColumn(db *sql.DB, table, column string) (bool, error) {
 	return n > 0, nil
 }
 
-// ListTransactions は取引を表示順で返す。
-// 日付の昇順、同じ日付ならIDの昇順。日付が空の行は末尾に置く。
+// ListTransactions は取引を手動の並び順で返す。並び順の値が同じならIDの昇順。
 func ListTransactions(db *sql.DB) ([]Transaction, error) {
 	rows, err := db.Query(`SELECT id, date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden, account_month
-		FROM transactions ORDER BY date = '', date, id`)
+		FROM transactions ORDER BY sort_order, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +301,10 @@ func ListTransactions(db *sql.DB) ([]Transaction, error) {
 	return list, rows.Err()
 }
 
-// AddTransaction は取引を追加し、採番したIDを入れて返す。t.ID は無視する。
+// nextSortOrder は既存の最大値より1つ後ろの並び順を求める式。追加した取引を末尾に置くのに使う。
+const nextSortOrder = `(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM transactions)`
+
+// AddTransaction は取引を追加し、採番したIDを入れて返す。t.ID は無視する。並びは末尾になる。
 // 計上月と立替・負担は ValidateTransaction と同じく検証し、省略なら既定値にする。
 func AddTransaction(db *sql.DB, t Transaction) (Transaction, error) {
 	if err := ValidateTransaction(&t); err != nil {
@@ -297,8 +314,8 @@ func AddTransaction(db *sql.DB, t Transaction) (Transaction, error) {
 	if err != nil {
 		return Transaction{}, err
 	}
-	res, err := db.Exec(`INSERT INTO transactions (date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden, account_month)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category, payer, burden, t.AccountMonth)
+	res, err := db.Exec(`INSERT INTO transactions (date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden, account_month, sort_order)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+nextSortOrder+`)`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category, payer, burden, t.AccountMonth)
 	if err != nil {
 		return Transaction{}, err
 	}
@@ -311,6 +328,7 @@ func AddTransaction(db *sql.DB, t Transaction) (Transaction, error) {
 }
 
 // AddTransactions は取引をまとめて追加し、採番したIDを入れた取引を list と同じ順で返す。
+// 並びは末尾に list の順で置く。
 // 各要素は AddTransaction と同じく検証する。1件でも不正なら何も追加しない。
 // 全体を1つのDBトランザクションで行う。
 func AddTransactions(db *sql.DB, list []Transaction) ([]Transaction, error) {
@@ -335,8 +353,8 @@ func AddTransactions(db *sql.DB, list []Transaction) ([]Transaction, error) {
 	defer tx.Rollback()
 	for i := range out {
 		t := &out[i]
-		res, err := tx.Exec(`INSERT INTO transactions (date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden, account_month)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category, payers[i], burdens[i], t.AccountMonth)
+		res, err := tx.Exec(`INSERT INTO transactions (date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden, account_month, sort_order)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+nextSortOrder+`)`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category, payers[i], burdens[i], t.AccountMonth)
 		if err != nil {
 			return nil, err
 		}
@@ -350,7 +368,7 @@ func AddTransactions(db *sql.DB, list []Transaction) ([]Transaction, error) {
 	return out, nil
 }
 
-// UpdateTransaction は t.ID の取引の全項目を t の内容で置き換える。
+// UpdateTransaction は t.ID の取引の全項目を t の内容で置き換える。並び順は変えない。
 // 計上月と立替・負担は ValidateTransaction と同じく検証し、省略なら既定値にする。
 func UpdateTransaction(db *sql.DB, t Transaction) error {
 	if err := ValidateTransaction(&t); err != nil {
@@ -374,6 +392,50 @@ func UpdateTransaction(db *sql.DB, t Transaction) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// InvalidOrderError は並べ替えの指定が不正なことを表す。
+type InvalidOrderError struct {
+	Reason string
+}
+
+func (e *InvalidOrderError) Error() string {
+	return "並び順の指定が不正: " + e.Reason
+}
+
+// ReorderTransactions は ids の取引を ids の順に並べ替える。
+// ids の取引が今持っている並び順の値を小さい順に ids の順で配り直すので、ids に無い取引の位置は変わらない。
+// IDの重複や存在しないIDは InvalidOrderError を返し、何も変えない。全体を1つのDBトランザクションで行う。
+func ReorderTransactions(db *sql.DB, ids []int64) error {
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		if seen[id] {
+			return &InvalidOrderError{Reason: fmt.Sprintf("IDが重複している: %d", id)}
+		}
+		seen[id] = true
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	orders := make([]int64, len(ids))
+	for i, id := range ids {
+		err := tx.QueryRow(`SELECT sort_order FROM transactions WHERE id = ?`, id).Scan(&orders[i])
+		if errors.Is(err, sql.ErrNoRows) {
+			return &InvalidOrderError{Reason: fmt.Sprintf("存在しないID: %d", id)}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	slices.Sort(orders)
+	for i, id := range ids {
+		if _, err := tx.Exec(`UPDATE transactions SET sort_order = ? WHERE id = ?`, orders[i], id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // DeleteTransaction は id の取引を削除する。無ければ ErrNotFound を返す。

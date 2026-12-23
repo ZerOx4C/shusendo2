@@ -616,3 +616,55 @@ func TestReceiptsAPI(t *testing.T) {
 		t.Fatalf("不正なIDが400にならない: %d", rec.Code)
 	}
 }
+
+func TestReorderTransactionsAPI(t *testing.T) {
+	h := newTestHandler(t)
+	rec := do(h, "POST", "/api/transactions/import", `[{"payee":"A"},{"payee":"B"},{"payee":"C"},{"payee":"D"}]`)
+	if rec.Code != 201 {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	var added []store.Transaction
+	if err := json.Unmarshal(rec.Body.Bytes(), &added); err != nil {
+		t.Fatal(err)
+	}
+	a, b, c, d := added[0].ID, added[1].ID, added[2].ID, added[3].ID
+	order := func() string {
+		t.Helper()
+		rec := do(h, "GET", "/api/transactions", "")
+		var list []store.Transaction
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		s := ""
+		for _, tr := range list {
+			s += tr.Payee
+		}
+		return s
+	}
+
+	// D と B だけを送る。A と C の位置は変わらない
+	rec = do(h, "PUT", "/api/transactions/order", fmt.Sprintf("[%d,%d]", d, b))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	if got := order(); got != "ADCB" {
+		t.Fatalf("並べ替え後の並びが違う: %s", got)
+	}
+
+	// PUTで更新しても並びは変わらない
+	if rec := do(h, "PUT", fmt.Sprintf("/api/transactions/%d", a), `{"payee":"A","date":"2030-01-01"}`); rec.Code != 200 {
+		t.Fatalf("更新: %d %s", rec.Code, rec.Body)
+	}
+	if got := order(); got != "ADCB" {
+		t.Fatalf("更新で並びが変わった: %s", got)
+	}
+
+	for _, body := range []string{`null`, `{}`, `x`, `[1.5]`, fmt.Sprintf("[%d,%d,%d]", c, a, c), fmt.Sprintf("[%d,%d,9999]", c, a)} {
+		if rec := do(h, "PUT", "/api/transactions/order", body); rec.Code != 400 {
+			t.Fatalf("%s: status = %d", body, rec.Code)
+		}
+		if got := order(); got != "ADCB" {
+			t.Fatalf("%s で並びが変わった: %s", body, got)
+		}
+	}
+}

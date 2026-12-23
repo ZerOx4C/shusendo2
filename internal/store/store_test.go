@@ -75,8 +75,8 @@ func TestTransactions(t *testing.T) {
 	if len(list) != 3 {
 		t.Fatalf("件数が違う: %d", len(list))
 	}
-	// 日付順、日付が空の行は末尾
-	if list[0].ID != a.ID || list[1].ID != b.ID || list[2].ID != empty.ID {
+	// 追加した順(手動の並び順)。更新しても並びは変わらない
+	if list[0].ID != empty.ID || list[1].ID != b.ID || list[2].ID != a.ID {
 		t.Fatalf("並び順が違う: %+v", list)
 	}
 	if !reflect.DeepEqual(list[1], want) {
@@ -827,5 +827,126 @@ func TestOpenAddsCategoryIconColumn(t *testing.T) {
 	list, err := ListCategories(db)
 	if err != nil || len(list) != 1 || list[0].Name != "食費" || list[0].Icon != "" {
 		t.Fatalf("既存の分類が違う: %+v %v", list, err)
+	}
+}
+
+// sort_order 列が無い古いDBを開くと列が足され、既存の行は以前の表示順(日付順、空は末尾、同じならID順)になる。
+func TestOpenAddsSortOrderColumn(t *testing.T) {
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", filepath.Join(dir, DBFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE transactions (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		date       TEXT    NOT NULL DEFAULT '',
+		payee      TEXT    NOT NULL DEFAULT '',
+		purpose    TEXT    NOT NULL DEFAULT '',
+		unit_price INTEGER NOT NULL DEFAULT 0,
+		tax_rate   INTEGER NOT NULL DEFAULT 0,
+		quantity   INTEGER NOT NULL DEFAULT 1,
+		note       TEXT    NOT NULL DEFAULT '',
+		category   TEXT    NOT NULL DEFAULT '',
+		payer      TEXT    NOT NULL DEFAULT '[]',
+		burden     TEXT    NOT NULL DEFAULT '[{"memberId":0,"weight":1}]',
+		account_month TEXT NOT NULL DEFAULT ''
+	);
+	INSERT INTO transactions (date, payee) VALUES
+		('2026-01-15', 'D'), ('', 'E'), ('2025-12-31', 'A'), ('2026-01-15', 'F'), ('2026-01-01', 'B'), ('', 'G')`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if got, want := payees(t, db), "ABDFEG"; got != want {
+		t.Fatalf("移行後の並びが違う: %s (期待 %s)", got, want)
+	}
+	// 追加した取引は日付に関係なく末尾に並ぶ
+	if _, err := AddTransaction(db, Transaction{Date: "2000-01-01", Payee: "H"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := payees(t, db), "ABDFEGH"; got != want {
+		t.Fatalf("追加後の並びが違う: %s (期待 %s)", got, want)
+	}
+}
+
+// payees は取引の取引先を表示順につないで返す。
+func payees(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	list, err := ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for _, tr := range list {
+		b.WriteString(tr.Payee)
+	}
+	return b.String()
+}
+
+func TestReorderTransactions(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	ids := map[string]int64{}
+	for _, p := range []string{"A", "B"} {
+		tr, err := AddTransaction(db, Transaction{Payee: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[p] = tr.ID
+	}
+	added, err := AddTransactions(db, []Transaction{{Payee: "D", Date: "2026-12-31"}, {Payee: "C", Date: "2026-01-01"}, {Payee: "E"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tr := range added {
+		ids[tr.Payee] = tr.ID
+	}
+	// まとめて追加した取引は末尾に送った順で並ぶ
+	if got := payees(t, db); got != "ABDCE" {
+		t.Fatalf("まとめて追加した後の並びが違う: %s", got)
+	}
+
+	// B, C, E だけを E, B, C の順にする。A と D の位置は変わらない
+	if err := ReorderTransactions(db, []int64{ids["E"], ids["B"], ids["C"]}); err != nil {
+		t.Fatal(err)
+	}
+	if got := payees(t, db); got != "AEDBC" {
+		t.Fatalf("並べ替え後の並びが違う: %s", got)
+	}
+
+	// 更新しても並びは変わらない
+	if err := UpdateTransaction(db, Transaction{ID: ids["E"], Payee: "E", Date: "1999-01-01"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := payees(t, db); got != "AEDBC" {
+		t.Fatalf("更新で並びが変わった: %s", got)
+	}
+
+	// 空の配列は何もしない
+	if err := ReorderTransactions(db, []int64{}); err != nil {
+		t.Fatal(err)
+	}
+
+	var invalid *InvalidOrderError
+	for _, bad := range [][]int64{
+		{ids["C"], ids["A"], ids["C"]},
+		{ids["C"], ids["A"], 9999},
+	} {
+		if err := ReorderTransactions(db, bad); !errors.As(err, &invalid) {
+			t.Fatalf("%v で InvalidOrderError にならない: %v", bad, err)
+		}
+		if got := payees(t, db); got != "AEDBC" {
+			t.Fatalf("%v で並びが変わった: %s", bad, got)
+		}
 	}
 }
