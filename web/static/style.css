@@ -851,6 +851,7 @@ td.weight .cat-cell {
   font: inherit;
   font-size: 0.9rem;
   white-space: pre;
+  resize: vertical;
 }
 
 /* レシート取り込み */
