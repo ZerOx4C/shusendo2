@@ -987,7 +987,7 @@ td.weight .cat-cell {
   align-items: center;
   gap: 0.3rem;
 }
-/* 日付・取引先・立替・負担の入力欄は同じ見た目と高さにそろえる */
+/* 日付・支出先・立替・負担の入力欄は同じ見た目と高さにそろえる */
 .rc-date,
 .rc-weight,
 .rc-head > label > input {

@@ -17,7 +17,7 @@ const fields = [
   { key: 'note', type: 'text' },
 ];
 
-// 入力候補(取引先・用途)。列ごとに datalist を用意し、値を追加すると反映する
+// 入力候補(支出先・内容)。列ごとに datalist を用意し、値を追加すると反映する
 const suggestKeys = ['payee', 'purpose'];
 const suggestSets = {};
 for (const k of suggestKeys) {
@@ -39,10 +39,10 @@ function addSuggestion(key, value) {
 let expenseCategories = [];
 // メンバーの一覧(GET /api/members)。起動時に読み込む
 let members = [];
-// 画面が持つ取引(空行を含む)。分類の自動割り当てで同じ用途の取引を探すのに使う
+// 画面が持つ取引(空行を含む)。分類の自動割り当てで同じ内容の取引を探すのに使う
 const transactions = [];
 
-// ピン留めした「取引先、用途、分類」の組(GET /api/pins)。起動時に読み込む
+// ピン留めした「支出先、内容、分類」の組(GET /api/pins)。起動時に読み込む
 let pins = [];
 
 // 取引と同じ組のピン留めを返す(前後の空白は除いて比べる)。無ければ undefined
@@ -53,7 +53,7 @@ function findPin(t) {
   return pins.find((p) => p.payee === payee && p.purpose === purpose && p.category === category);
 }
 
-// 取引先・用途・分類がすべて空の組はピン留めできない
+// 支出先・内容・分類がすべて空の組はピン留めできない
 function isPinKeyEmpty(t) {
   return t.payee.trim() === '' && t.purpose.trim() === '' && t.category.trim() === '';
 }
@@ -104,7 +104,7 @@ function catIconEl(name) {
   return i;
 }
 
-// ほかの取引のうち同じ用途のもので最も多く使われている分類を返す。無ければ ''
+// ほかの取引のうち同じ内容のもので最も多く使われている分類を返す。無ければ ''
 function guessCategory(t) {
   const p = t.purpose.trim();
   if (p === '') return '';
@@ -594,7 +594,7 @@ function renderRow(t, placeholder = false) {
   const updatePin = () => {
     const pinned = findPin(t) !== undefined;
     pinBtn.className = 'ti ' + (pinned ? 'ti-pinned pinned' : 'ti-pin');
-    pinBtn.title = pinned ? 'ピン留めを解除' : 'ピン留め(取引先・用途・分類の組)';
+    pinBtn.title = pinned ? 'ピン留めを解除' : 'ピン留め(支出先・内容・分類の組)';
     pinBtn.disabled = !pinned && isPinKeyEmpty(t);
   };
   pinBtn.addEventListener('click', () => togglePin(t));
@@ -804,7 +804,7 @@ function renderRow(t, placeholder = false) {
       updateTotal();
     });
     if (f.key === 'purpose') {
-      // 分類が空なら、同じ用途のほかの取引で最も多い分類を割り当てる(直後の save で保存される)
+      // 分類が空なら、同じ内容のほかの取引で最も多い分類を割り当てる(直後の save で保存される)
       input.addEventListener('change', () => {
         if (t.category !== '') return;
         const c = guessCategory(t);
@@ -1896,7 +1896,7 @@ function renderReceipt() {
   buildDateCell(dateTd, () => rc.date, (v) => { rc.date = v; });
   dateBox.appendChild(dateTd);
   head.appendChild(lbl('日付', dateBox));
-  head.appendChild(lbl('取引先', mkInput('text', rc.payee, '', (v) => { rc.payee = v; }, '取引先')));
+  head.appendChild(lbl('支出先', mkInput('text', rc.payee, '', (v) => { rc.payee = v; }, '支出先')));
   for (const key of ['payer', 'burden']) {
     const box = document.createElement('div');
     box.className = 'rc-weight';
@@ -1943,7 +1943,7 @@ function renderReceipt() {
   const headTable = mkTable();
   const table = mkTable();
   const hr = headTable.createTHead().insertRow();
-  for (const h of ['用途', '単価', '件数', '']) {
+  for (const h of ['内容', '単価', '件数', '']) {
     const th = document.createElement('th');
     th.textContent = h;
     hr.appendChild(th);
@@ -1982,7 +1982,7 @@ function renderReceipt() {
       showQ();
     };
     const intOf = (v) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? n : 0; };
-    const purpose = mkInput('text', it.purpose, '', (v) => { it.purpose = v; commit(); showTotal(); }, '用途');
+    const purpose = mkInput('text', it.purpose, '', (v) => { it.purpose = v; commit(); showTotal(); }, '内容');
     td1.appendChild(purpose);
 
     // 数値欄: 編集していないときは記号付き、フォーカス中は数字だけ

@@ -684,10 +684,10 @@ func replaceCategories(db *sql.DB, table, usedBy string, list []ExpenseCategory,
 // ErrPinNotFound は指定したIDのピン留めが無いことを表す。
 var ErrPinNotFound = errors.New("ピン留めが見つからない")
 
-// ErrEmptyPin は取引先・用途・分類がすべて空の組をピン留めしようとしたことを表す。
-var ErrEmptyPin = errors.New("取引先・用途・分類がすべて空の組はピン留めできない")
+// ErrEmptyPin は支出先・内容・分類がすべて空の組をピン留めしようとしたことを表す。
+var ErrEmptyPin = errors.New("支出先・内容・分類がすべて空の組はピン留めできない")
 
-// Pin はピン留めした「取引先、用途、分類」の組。
+// Pin はピン留めした「支出先、内容、分類」の組。
 type Pin struct {
 	ID       int64  `json:"id"`
 	Payee    string `json:"payee"`

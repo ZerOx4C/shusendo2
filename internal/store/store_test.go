@@ -923,7 +923,7 @@ func TestOpenAddsSortOrderColumn(t *testing.T) {
 	}
 }
 
-// payees は取引の取引先を表示順につないで返す。
+// payees は取引の支出先を表示順につないで返す。
 func payees(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	list, err := ListTransactions(db)
