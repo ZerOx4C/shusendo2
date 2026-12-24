@@ -1045,11 +1045,10 @@ async function saveOrder(m, prev) {
   }
 }
 
-// 自動ソート(支出リストのみ)。ピン留め → 日付(空は後ろ) → 今の手動の順
+// 自動ソート(表示中のリスト)。ピン留め → 日付(空は後ろ) → 今の手動の順
 async function autoSort() {
-  const m = EXPENSE;
-  if (mode !== m) return;
-  const prev = transactions.slice();
+  const m = mode;
+  const prev = m.items.slice();
   const list = monthSaved(m).map((t, i) => ({ t, i }));
   list.sort((a, b) => {
     const pa = findPin(a.t, m) !== undefined ? 0 : 1;
@@ -1070,6 +1069,7 @@ async function autoSort() {
   await saveOrder(m, prev);
 }
 document.getElementById('auto-sort').addEventListener('click', autoSort);
+document.getElementById('auto-sort-income').addEventListener('click', autoSort);
 
 // 取引行のドラッグ中の状態。ドラッグ中でなければ null
 let rowDrag = null;
