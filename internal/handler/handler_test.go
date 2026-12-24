@@ -211,19 +211,19 @@ func TestTablerIconsAssets(t *testing.T) {
 	}
 }
 
-func TestCategoriesAPI(t *testing.T) {
+func TestExpenseCategoriesAPI(t *testing.T) {
 	h := newTestHandler(t)
 
-	rec := do(h, "GET", "/api/categories", "")
+	rec := do(h, "GET", "/api/expense-categories", "")
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("空の一覧が違う: %d %s", rec.Code, rec.Body.String())
 	}
 
-	rec = do(h, "PUT", "/api/categories", `[{"name":"食費","description":"食べ物"},{"name":"日用品"}]`)
+	rec = do(h, "PUT", "/api/expense-categories", `[{"name":"食費","description":"食べ物"},{"name":"日用品"}]`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("置き換えできない: %d %s", rec.Code, rec.Body.String())
 	}
-	var list []store.Category
+	var list []store.ExpenseCategory
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
@@ -231,11 +231,11 @@ func TestCategoriesAPI(t *testing.T) {
 		t.Fatalf("置き換え後の一覧が違う: %+v", list)
 	}
 
-	rec = do(h, "PUT", "/api/categories", `[{"name":"食費","icon":" shopping-cart "}]`)
+	rec = do(h, "PUT", "/api/expense-categories", `[{"name":"食費","icon":" shopping-cart "}]`)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"icon":"shopping-cart"`) {
 		t.Fatalf("アイコンを保存できない: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = do(h, "PUT", "/api/categories", `[{"name":"食費","description":"食べ物"},{"name":"日用品"}]`)
+	rec = do(h, "PUT", "/api/expense-categories", `[{"name":"食費","description":"食べ物"},{"name":"日用品"}]`)
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "shopping-cart") {
 		t.Fatalf("アイコン省略で空にならない: %d %s", rec.Code, rec.Body.String())
 	}
@@ -255,17 +255,17 @@ func TestCategoriesAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := `[{"id":` + jsonID(list[0].ID) + `,"name":"食料品","description":"食べ物"}]`
-	rec = do(h, "PUT", "/api/categories", body)
+	rec = do(h, "PUT", "/api/expense-categories", body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("改名できない: %d %s", rec.Code, rec.Body.String())
 	}
 
-	rec = do(h, "GET", "/api/categories", "")
-	var got []store.Category
+	rec = do(h, "GET", "/api/expense-categories", "")
+	var got []store.ExpenseCategory
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0] != (store.Category{ID: list[0].ID, Name: "食料品", Description: "食べ物"}) {
+	if len(got) != 1 || got[0] != (store.ExpenseCategory{ID: list[0].ID, Name: "食料品", Description: "食べ物"}) {
 		t.Fatalf("改名後の一覧が違う: %+v", got)
 	}
 	rec = do(h, "GET", "/api/transactions", "")
@@ -283,7 +283,7 @@ func TestCategoriesAPI(t *testing.T) {
 
 	// 異常系
 	for _, b := range []string{`[{"name":""}]`, `[{"name":"A","icon":"Bad Icon"}]`, `[{"name":"A"},{"name":"A"}]`, `[{"id":9999,"name":"A"}]`, `{`, `null`, `{"name":"A"}`} {
-		if rec := do(h, "PUT", "/api/categories", b); rec.Code != http.StatusBadRequest {
+		if rec := do(h, "PUT", "/api/expense-categories", b); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: 400にならない: %d", b, rec.Code)
 		}
 	}

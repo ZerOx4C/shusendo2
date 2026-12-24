@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 	account_month TEXT NOT NULL DEFAULT '',
 	sort_order INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS categories (
+CREATE TABLE IF NOT EXISTS expense_categories (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
 	name        TEXT    NOT NULL UNIQUE,
 	description TEXT    NOT NULL DEFAULT '',
@@ -177,6 +177,10 @@ func Open(dataDir string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := renameTables(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("テーブルの名前を変えられない: %w", err)
+	}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("テーブルを作れない: %w", err)
@@ -186,6 +190,43 @@ func Open(dataDir string) (*sql.DB, error) {
 		return nil, fmt.Errorf("テーブルを更新できない: %w", err)
 	}
 	return db, nil
+}
+
+// renamedTables は旧名→新名のテーブル名。古いDBファイルのテーブルを新しい名前に移す。
+var renamedTables = []struct{ old, new string }{
+	{"categories", "expense_categories"}, // 支出の分類(収入の分類と区別するため改名)
+}
+
+// renameTables は古いDBファイルのテーブルを ALTER TABLE ... RENAME TO で新しい名前に変え、データを保ったまま移す。
+// schema で新しい名前の空のテーブルが先に作られないよう、schema より前に呼ぶ。
+// 新しい名前のテーブルが既にあるときは何もしない。
+func renameTables(db *sql.DB) error {
+	for _, r := range renamedTables {
+		hasOld, err := hasTable(db, r.old)
+		if err != nil {
+			return err
+		}
+		hasNew, err := hasTable(db, r.new)
+		if err != nil {
+			return err
+		}
+		if hasOld && !hasNew {
+			if _, err := db.Exec(`ALTER TABLE ` + r.old + ` RENAME TO ` + r.new); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// hasTable は table という名前のテーブルがあるかを返す。
+func hasTable(db *sql.DB, table string) (bool, error) {
+	var n int
+	err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&n)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 // migrate は古いDBファイルに無い列を足し(既存の行の値は列の既定値になる)、件数が0の取引を1にする。
@@ -223,8 +264,8 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
-	// 分類のアイコン名。既存の分類はアイコンなし(空文字)になる
-	if err := addColumns(db, "categories", []struct{ name, def string }{{"icon", "TEXT NOT NULL DEFAULT ''"}}); err != nil {
+	// 支出の分類のアイコン名。既存の分類はアイコンなし(空文字)になる
+	if err := addColumns(db, "expense_categories", []struct{ name, def string }{{"icon", "TEXT NOT NULL DEFAULT ''"}}); err != nil {
 		return err
 	}
 	// メンバーのアイコン。既存のメンバーはアイコン未設定(NULL)になる
@@ -454,8 +495,8 @@ func DeleteTransaction(db *sql.DB, id int64) error {
 	return nil
 }
 
-// Category は分類1件。表示順は一覧の並び順で表す。
-type Category struct {
+// ExpenseCategory は支出の分類1件。表示順は一覧の並び順で表す。
+type ExpenseCategory struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -465,25 +506,25 @@ type Category struct {
 // iconNameRe はアイコン名として許す形(空、または英小文字・数字・ハイフンのみ)。
 var iconNameRe = regexp.MustCompile(`^[a-z0-9-]*$`)
 
-// InvalidCategoriesError は分類の一覧の内容が不正なことを表す。
-type InvalidCategoriesError struct {
+// InvalidExpenseCategoriesError は支出の分類の一覧の内容が不正なことを表す。
+type InvalidExpenseCategoriesError struct {
 	Reason string
 }
 
-func (e *InvalidCategoriesError) Error() string {
+func (e *InvalidExpenseCategoriesError) Error() string {
 	return "分類が不正: " + e.Reason
 }
 
-// ListCategories は分類を表示順で返す。
-func ListCategories(db *sql.DB) ([]Category, error) {
-	rows, err := db.Query(`SELECT id, name, description, icon FROM categories ORDER BY sort_order, id`)
+// ListExpenseCategories は支出の分類を表示順で返す。
+func ListExpenseCategories(db *sql.DB) ([]ExpenseCategory, error) {
+	rows, err := db.Query(`SELECT id, name, description, icon FROM expense_categories ORDER BY sort_order, id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	list := []Category{}
+	list := []ExpenseCategory{}
 	for rows.Next() {
-		var c Category
+		var c ExpenseCategory
 		if err := rows.Scan(&c.ID, &c.Name, &c.Description, &c.Icon); err != nil {
 			return nil, err
 		}
@@ -492,13 +533,13 @@ func ListCategories(db *sql.DB) ([]Category, error) {
 	return list, rows.Err()
 }
 
-// ReplaceCategories は分類の一覧全体を list で置き換え、置き換え後の一覧を返す。
+// ReplaceExpenseCategories は支出の分類の一覧全体を list で置き換え、置き換え後の一覧を返す。
 // list の並び順が表示順になる。ID が 0 の分類は新規、既存のIDは同じ分類の更新として扱い、
 // list に無い既存の分類は削除する。名前は前後の空白を除き、空や重複は
-// InvalidCategoriesError を返す。存在しないIDも同じエラーにする。
+// InvalidExpenseCategoriesError を返す。存在しないIDも同じエラーにする。
 // 名前を変えた分類は、旧名を使っている取引の分類を新しい名前に置き換える。
 // 削除した分類を使っている取引はそのままにする。全体を1つのDBトランザクションで行う。
-func ReplaceCategories(db *sql.DB, list []Category) ([]Category, error) {
+func ReplaceExpenseCategories(db *sql.DB, list []ExpenseCategory) ([]ExpenseCategory, error) {
 	names := map[string]bool{}
 	ids := map[int64]bool{}
 	for i := range list {
@@ -506,18 +547,18 @@ func ReplaceCategories(db *sql.DB, list []Category) ([]Category, error) {
 		list[i].Icon = strings.TrimSpace(list[i].Icon)
 		c := list[i]
 		if !iconNameRe.MatchString(c.Icon) {
-			return nil, &InvalidCategoriesError{Reason: "アイコン名が不正: " + c.Icon}
+			return nil, &InvalidExpenseCategoriesError{Reason: "アイコン名が不正: " + c.Icon}
 		}
 		if c.Name == "" {
-			return nil, &InvalidCategoriesError{Reason: "名前が空の分類がある"}
+			return nil, &InvalidExpenseCategoriesError{Reason: "名前が空の分類がある"}
 		}
 		if names[c.Name] {
-			return nil, &InvalidCategoriesError{Reason: "名前が重複している: " + c.Name}
+			return nil, &InvalidExpenseCategoriesError{Reason: "名前が重複している: " + c.Name}
 		}
 		names[c.Name] = true
 		if c.ID != 0 {
 			if ids[c.ID] {
-				return nil, &InvalidCategoriesError{Reason: fmt.Sprintf("IDが重複している: %d", c.ID)}
+				return nil, &InvalidExpenseCategoriesError{Reason: fmt.Sprintf("IDが重複している: %d", c.ID)}
 			}
 			ids[c.ID] = true
 		}
@@ -530,7 +571,7 @@ func ReplaceCategories(db *sql.DB, list []Category) ([]Category, error) {
 	defer tx.Rollback()
 
 	oldNames := map[int64]string{}
-	rows, err := tx.Query(`SELECT id, name FROM categories`)
+	rows, err := tx.Query(`SELECT id, name FROM expense_categories`)
 	if err != nil {
 		return nil, err
 	}
@@ -558,7 +599,7 @@ func ReplaceCategories(db *sql.DB, list []Category) ([]Category, error) {
 		}
 		old, ok := oldNames[c.ID]
 		if !ok {
-			return nil, &InvalidCategoriesError{Reason: fmt.Sprintf("存在しないID: %d", c.ID)}
+			return nil, &InvalidExpenseCategoriesError{Reason: fmt.Sprintf("存在しないID: %d", c.ID)}
 		}
 		if old != c.Name {
 			cases = append(cases, "WHEN ? THEN ?")
@@ -575,7 +616,7 @@ func ReplaceCategories(db *sql.DB, list []Category) ([]Category, error) {
 	}
 
 	// 名前の一意制約に入れ替えで引っかからないよう、全部消してから入れ直す。
-	if _, err := tx.Exec(`DELETE FROM categories`); err != nil {
+	if _, err := tx.Exec(`DELETE FROM expense_categories`); err != nil {
 		return nil, err
 	}
 	for i, c := range list {
@@ -583,7 +624,7 @@ func ReplaceCategories(db *sql.DB, list []Category) ([]Category, error) {
 		if c.ID != 0 {
 			id = c.ID
 		}
-		if _, err := tx.Exec(`INSERT INTO categories (id, name, description, sort_order, icon) VALUES (?, ?, ?, ?, ?)`,
+		if _, err := tx.Exec(`INSERT INTO expense_categories (id, name, description, sort_order, icon) VALUES (?, ?, ?, ?, ?)`,
 			id, c.Name, c.Description, i, c.Icon); err != nil {
 			return nil, err
 		}
@@ -591,7 +632,7 @@ func ReplaceCategories(db *sql.DB, list []Category) ([]Category, error) {
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return ListCategories(db)
+	return ListExpenseCategories(db)
 }
 
 // ErrPinNotFound は指定したIDのピン留めが無いことを表す。

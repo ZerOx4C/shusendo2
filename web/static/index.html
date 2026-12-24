@@ -19,7 +19,7 @@
     <button type="button" id="month-next" class="hdr-btn ti ti-chevron-right" title="翌月"></button>
     <button type="button" id="receipt-open" class="import-btn">レシート取り込み<span id="receipt-badge" hidden></span></button>
     <input type="file" id="receipt-file" accept="image/*,application/pdf" multiple hidden>
-    <button type="button" id="cat-import-open" class="import-btn">分類インポート</button>
+    <button type="button" id="exp-cat-import-open" class="import-btn">分類インポート</button>
     <button type="button" id="import-open" class="import-btn">取引インポート</button>
   </div>
   <div id="thead-wrap" class="thead-wrap">
@@ -29,7 +29,7 @@
       </colgroup>
       <thead>
         <tr>
-          <th class="th-grip"><button type="button" id="auto-sort" class="hdr-btn ti ti-sparkles" title="自動ソート(ピン留め、日付、今の順に並べ直す)" aria-label="自動ソート"></button></th><th></th><th>日付</th><th>取引先</th><th>用途</th><th>分類 <button type="button" id="cat-settings" class="hdr-btn ti ti-tool" title="分類の設定"></button></th><th class="num">単価</th><th class="num">消費税</th><th class="num">件数</th><th class="num">総額</th><th class="weight">立替 <button type="button" id="mem-settings-1" class="hdr-btn ti ti-tool mem-settings" title="メンバーの設定"></button></th><th class="weight">負担 <button type="button" id="mem-settings-2" class="hdr-btn ti ti-tool mem-settings" title="メンバーの設定"></button></th><th>備考</th><th></th>
+          <th class="th-grip"><button type="button" id="auto-sort" class="hdr-btn ti ti-sparkles" title="自動ソート(ピン留め、日付、今の順に並べ直す)" aria-label="自動ソート"></button></th><th></th><th>日付</th><th>取引先</th><th>用途</th><th>分類 <button type="button" id="exp-cat-settings" class="hdr-btn ti ti-tool" title="分類の設定"></button></th><th class="num">単価</th><th class="num">消費税</th><th class="num">件数</th><th class="num">総額</th><th class="weight">立替 <button type="button" id="mem-settings-1" class="hdr-btn ti ti-tool mem-settings" title="メンバーの設定"></button></th><th class="weight">負担 <button type="button" id="mem-settings-2" class="hdr-btn ti ti-tool mem-settings" title="メンバーの設定"></button></th><th>備考</th><th></th>
         </tr>
       </thead>
     </table>
@@ -44,13 +44,13 @@
     </table>
     <div class="footer"></div>
   </div>
-  <dialog id="cat-dialog">
+  <dialog id="exp-cat-dialog">
     <h2>分類の設定</h2>
-    <ul id="cat-list"></ul>
-    <p id="cat-error" class="dlg-error"></p>
+    <ul id="exp-cat-list"></ul>
+    <p id="exp-cat-error" class="dlg-error"></p>
     <div class="dlg-buttons">
-      <button type="button" id="cat-cancel">キャンセル</button>
-      <button type="button" id="cat-ok" class="primary">決定</button>
+      <button type="button" id="exp-cat-cancel">キャンセル</button>
+      <button type="button" id="exp-cat-ok" class="primary">決定</button>
     </div>
   </dialog>
   <dialog id="icon-dialog">
@@ -120,13 +120,13 @@
       <button type="button" id="receipt-ok" class="primary">反映</button>
     </div>
   </dialog>
-  <dialog id="cat-import-dialog">
+  <dialog id="exp-cat-import-dialog">
     <h2>分類のインポート</h2>
-    <textarea id="cat-import-text" spellcheck="false" placeholder="分類名を改行区切りで入力"></textarea>
-    <p id="cat-import-error" class="dlg-error"></p>
+    <textarea id="exp-cat-import-text" spellcheck="false" placeholder="分類名を改行区切りで入力"></textarea>
+    <p id="exp-cat-import-error" class="dlg-error"></p>
     <div class="dlg-buttons">
-      <button type="button" id="cat-import-cancel">キャンセル</button>
-      <button type="button" id="cat-import-ok" class="primary">インポート</button>
+      <button type="button" id="exp-cat-import-cancel">キャンセル</button>
+      <button type="button" id="exp-cat-import-ok" class="primary">インポート</button>
     </div>
   </dialog>
   <script src="app.js"></script>

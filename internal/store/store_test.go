@@ -217,12 +217,12 @@ func TestOpenAddsCategoryColumn(t *testing.T) {
 	if len(list) != 1 || !reflect.DeepEqual(list[0], want) {
 		t.Fatalf("更新内容が違う: %+v", list)
 	}
-	if _, err := ListCategories(db); err != nil {
+	if _, err := ListExpenseCategories(db); err != nil {
 		t.Fatalf("分類のテーブルが無い: %v", err)
 	}
 }
 
-func categoryNames(list []Category) []string {
+func expenseCategoryNames(list []ExpenseCategory) []string {
 	names := []string{}
 	for _, c := range list {
 		names = append(names, c.Name)
@@ -230,19 +230,19 @@ func categoryNames(list []Category) []string {
 	return names
 }
 
-func TestReplaceCategories(t *testing.T) {
+func TestReplaceExpenseCategories(t *testing.T) {
 	db, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 
-	list, err := ListCategories(db)
+	list, err := ListExpenseCategories(db)
 	if err != nil || len(list) != 0 {
 		t.Fatalf("空の一覧が違う: %+v %v", list, err)
 	}
 
-	list, err = ReplaceCategories(db, []Category{
+	list, err = ReplaceExpenseCategories(db, []ExpenseCategory{
 		{Name: " 食費 ", Description: "食べ物"},
 		{Name: "日用品", Icon: " shopping-cart "},
 		{Name: "交通費"},
@@ -251,7 +251,7 @@ func TestReplaceCategories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(categoryNames(list), ","); got != "食費,日用品,交通費,娯楽" {
+	if got := strings.Join(expenseCategoryNames(list), ","); got != "食費,日用品,交通費,娯楽" {
 		t.Fatalf("追加後の一覧が違う: %s", got)
 	}
 	if list[0].ID == 0 || list[0].Description != "食べ物" {
@@ -278,11 +278,11 @@ func TestReplaceCategories(t *testing.T) {
 	// 食費と日用品の名前を入れ替え、交通費を改名、娯楽を削除、新規を追加、並びも変える
 	food.Name, daily.Name = "日用品", "食費"
 	transport.Name = "交通"
-	list, err = ReplaceCategories(db, []Category{transport, {Name: "医療"}, food, daily})
+	list, err = ReplaceExpenseCategories(db, []ExpenseCategory{transport, {Name: "医療"}, food, daily})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(categoryNames(list), ","); got != "交通,医療,日用品,食費" {
+	if got := strings.Join(expenseCategoryNames(list), ","); got != "交通,医療,日用品,食費" {
 		t.Fatalf("置き換え後の一覧が違う: %s", got)
 	}
 	if list[0].ID != transport.ID || list[2].ID != food.ID || list[3].ID != daily.ID {
@@ -304,7 +304,7 @@ func TestReplaceCategories(t *testing.T) {
 	}
 
 	// 不正な一覧はエラーで、内容は変わらない
-	bad := [][]Category{
+	bad := [][]ExpenseCategory{
 		{{Name: "  "}},
 		{{Name: "A", Icon: "Shopping Cart"}},
 		{{Name: "A", Icon: "a_b"}},
@@ -314,21 +314,21 @@ func TestReplaceCategories(t *testing.T) {
 		{{ID: food.ID, Name: "A"}, {ID: food.ID, Name: "B"}},
 	}
 	for _, b := range bad {
-		var invalid *InvalidCategoriesError
-		if _, err := ReplaceCategories(db, b); !errors.As(err, &invalid) {
-			t.Errorf("%+v: InvalidCategoriesError にならない: %v", b, err)
+		var invalid *InvalidExpenseCategoriesError
+		if _, err := ReplaceExpenseCategories(db, b); !errors.As(err, &invalid) {
+			t.Errorf("%+v: InvalidExpenseCategoriesError にならない: %v", b, err)
 		}
 	}
-	after, err := ListCategories(db)
+	after, err := ListExpenseCategories(db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(categoryNames(after), ","); got != "交通,医療,日用品,食費" {
+	if got := strings.Join(expenseCategoryNames(after), ","); got != "交通,医療,日用品,食費" {
 		t.Fatalf("エラー後に一覧が変わった: %s", got)
 	}
 
 	// 空の一覧で全部消せる
-	list, err = ReplaceCategories(db, []Category{})
+	list, err = ReplaceExpenseCategories(db, []ExpenseCategory{})
 	if err != nil || len(list) != 0 {
 		t.Fatalf("全削除できない: %+v %v", list, err)
 	}
@@ -801,6 +801,54 @@ func TestAddTransactions(t *testing.T) {
 	}
 }
 
+// 古い名前の categories テーブルを開くと expense_categories に改名され、既存の分類がそのまま残る。
+func TestOpenRenamesCategoriesTable(t *testing.T) {
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", filepath.Join(dir, DBFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE categories (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		name        TEXT    NOT NULL UNIQUE,
+		description TEXT    NOT NULL DEFAULT '',
+		sort_order  INTEGER NOT NULL DEFAULT 0,
+		icon        TEXT    NOT NULL DEFAULT ''
+	);
+	INSERT INTO categories (id, name, description, sort_order, icon) VALUES
+		(3, '日用品', '', 1, 'basket'), (5, '食費', '食べ物', 0, 'tools-kitchen-2')`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	list, err := ListExpenseCategories(db)
+	want := []ExpenseCategory{
+		{ID: 5, Name: "食費", Description: "食べ物", Icon: "tools-kitchen-2"},
+		{ID: 3, Name: "日用品", Icon: "basket"},
+	}
+	if err != nil || !reflect.DeepEqual(list, want) {
+		t.Fatalf("既存の分類が違う: %+v %v", list, err)
+	}
+	if has, err := hasTable(db, "categories"); err != nil || has {
+		t.Fatalf("古いテーブルが残っている: %v %v", has, err)
+	}
+	// 開き直しても改名済みのテーブルがそのまま使われる
+	db.Close()
+	db, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if list, err := ListExpenseCategories(db); err != nil || !reflect.DeepEqual(list, want) {
+		t.Fatalf("開き直した後の分類が違う: %+v %v", list, err)
+	}
+}
+
 // icon 列が無い古い categories テーブルを開くと列が足され、既存の分類はアイコンなしになる。
 func TestOpenAddsCategoryIconColumn(t *testing.T) {
 	dir := t.TempDir()
@@ -824,7 +872,7 @@ func TestOpenAddsCategoryIconColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	list, err := ListCategories(db)
+	list, err := ListExpenseCategories(db)
 	if err != nil || len(list) != 1 || list[0].Name != "食費" || list[0].Icon != "" {
 		t.Fatalf("既存の分類が違う: %+v %v", list, err)
 	}

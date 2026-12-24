@@ -292,7 +292,7 @@ th {
   text-align: left;
 }
 /* 分類の見出し: 「分類」と設定ボタンを1行に並べる(列幅は app.js がこの幅以上にする) */
-th:has(#cat-settings),
+th:has(#exp-cat-settings),
 th:has(.mem-settings) {
   white-space: nowrap;
 }
@@ -483,12 +483,12 @@ button:focus-visible {
 .hdr-btn:hover {
   background: #e8e8e8;
 }
-#cat-dialog,
+#exp-cat-dialog,
 #icon-dialog,
 #mem-dialog,
 #import-dialog,
 #receipt-dialog,
-#cat-import-dialog,
+#exp-cat-import-dialog,
 #delete-dialog,
 #weight-dialog {
   box-sizing: border-box;
@@ -499,28 +499,28 @@ button:focus-visible {
   border-radius: 8px;
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.4);
 }
-#cat-dialog::backdrop,
+#exp-cat-dialog::backdrop,
 #icon-dialog::backdrop,
 #mem-dialog::backdrop,
 #import-dialog::backdrop,
 #receipt-dialog::backdrop,
-#cat-import-dialog::backdrop,
+#exp-cat-import-dialog::backdrop,
 #delete-dialog::backdrop,
 #weight-dialog::backdrop {
   background: rgb(0 0 0 / 0.5);
 }
-#cat-dialog h2,
+#exp-cat-dialog h2,
 #icon-dialog h2,
 #mem-dialog h2,
 #import-dialog h2,
 #receipt-dialog h2,
-#cat-import-dialog h2,
+#exp-cat-import-dialog h2,
 #delete-dialog h2,
 #weight-dialog h2 {
   margin: 0 0 0.5rem;
   font-size: 1.1em;
 }
-#cat-list,
+#exp-cat-list,
 #mem-list,
 #weight-list {
   max-height: 60vh;
@@ -567,13 +567,13 @@ button:focus-visible {
 }
 /* 分類設定の一覧。文字は small を基準にし、行を枠で囲んだ表の見た目にする。
    .cat-row(メンバー設定と共有)は使わず、ここで別に書く */
-#cat-dialog {
+#exp-cat-dialog {
   font-size: small;
 }
-#cat-dialog .dlg-error {
+#exp-cat-dialog .dlg-error {
   font-size: 0.9em;
 }
-#cat-list {
+#exp-cat-list {
   position: relative;
   margin: 0;
   padding: 0;
@@ -679,16 +679,16 @@ button:focus-visible {
   border-bottom-right-radius: 7px;
 }
 /* ドラッグ中。掴んだ行は影を付けて浮かせ、ほかの行は短い transition でよける */
-#cat-list.dragging .cat-trow.lifted {
+#exp-cat-list.dragging .cat-trow.lifted {
   position: relative;
   z-index: 1;
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
 }
-#cat-list.dragging .cat-trow.lifted .grip-slot button {
+#exp-cat-list.dragging .cat-trow.lifted .grip-slot button {
   cursor: grabbing;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #cat-list.dragging .cat-trow:not(.lifted) {
+  #exp-cat-list.dragging .cat-trow:not(.lifted) {
     transition: transform 150ms ease;
   }
 }
@@ -858,7 +858,7 @@ td.weight .cat-cell {
   margin-left: auto;
 }
 #import-text,
-#cat-import-text {
+#exp-cat-import-text {
   display: block;
   box-sizing: border-box;
   width: 100%;

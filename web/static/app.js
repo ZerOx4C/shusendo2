@@ -35,8 +35,8 @@ function addSuggestion(key, value) {
   document.getElementById('list-' + key).appendChild(opt);
 }
 
-// 分類の一覧(GET /api/categories)。起動時に読み込む
-let categories = [];
+// 支出の分類の一覧(GET /api/expense-categories)。起動時に読み込む
+let expenseCategories = [];
 // メンバーの一覧(GET /api/members)。起動時に読み込む
 let members = [];
 // 画面が持つ取引(空行を含む)。分類の自動割り当てで同じ用途の取引を探すのに使う
@@ -88,12 +88,12 @@ async function togglePin(t) {
 }
 
 function isValidCategory(name) {
-  return categories.some((c) => c.name === name);
+  return expenseCategories.some((c) => c.name === name);
 }
 
 // 分類のアイコン名(Tabler Icons)。未設定・未定義の分類は空文字
 function categoryIcon(name) {
-  const c = categories.find((x) => x.name === name);
+  const c = expenseCategories.find((x) => x.name === name);
   return c && c.icon ? c.icon : '';
 }
 
@@ -218,9 +218,9 @@ function buildCategoryCell(td, t, onPick) {
     menu = document.createElement('div');
     menu.className = 'cat-menu';
     // 先頭は分類を外すための項目
-    const opts = [{ name: '', label: '(なし)', description: '', icon: '' }, ...categories];
+    const opts = [{ name: '', label: '(なし)', description: '', icon: '' }, ...expenseCategories];
     // どれかにアイコンがあれば、名前の頭をそろえるため全項目にアイコンの枠を置く
-    const withIcon = categories.some((c) => c.icon);
+    const withIcon = expenseCategories.some((c) => c.icon);
     items = opts.map((c, i) => {
       const el = document.createElement('div');
       el.className = 'cat-item';
@@ -1112,7 +1112,7 @@ document.getElementById('month-next').addEventListener('click', () => shiftMonth
 function updateCatColWidth() {
   // 見出しの表と明細の表の両方の colgroup にある
   const cols = document.querySelectorAll('col.col-cat');
-  const th = document.querySelector('th:has(#cat-settings)');
+  const th = document.querySelector('th:has(#exp-cat-settings)');
   if (!cols.length || !th) return;
   const range = document.createRange();
   range.selectNodeContents(th);
@@ -1124,12 +1124,12 @@ function updateCatColWidth() {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   ctx.font = getComputedStyle(document.querySelector('table')).font;
   let nameW = 0;
-  for (const c of categories) {
+  for (const c of expenseCategories) {
     // アイコンは 1.1rem 幅で、名前との間を 0.3rem 空ける(.cat-cell の gap)
     const iconW = c.icon ? 1.4 * rem : 0;
     nameW = Math.max(nameW, ctx.measureText(c.name).width + iconW);
   }
-  const cellW = categories.length ? nameW + rem + 2 : 0; // セルの padding と罫線
+  const cellW = expenseCategories.length ? nameW + rem + 2 : 0; // セルの padding と罫線
   const w = Math.ceil(Math.max(headW, cellW)) + 'px';
   for (const col of cols) col.style.width = w;
 }
@@ -1139,11 +1139,11 @@ document.fonts.ready.then(updateCatColWidth);
 
 async function load() {
   try {
-    const [catRes, pinRes, memRes] = await Promise.all([fetch('/api/categories'), fetch('/api/pins'), fetch('/api/members')]);
+    const [expCatRes, pinRes, memRes] = await Promise.all([fetch('/api/expense-categories'), fetch('/api/pins'), fetch('/api/members')]);
     if (!memRes.ok) throw new Error(await memRes.text());
-    if (!catRes.ok) throw new Error(await catRes.text());
+    if (!expCatRes.ok) throw new Error(await expCatRes.text());
     if (!pinRes.ok) throw new Error(await pinRes.text());
-    categories = await catRes.json();
+    expenseCategories = await expCatRes.json();
     pins = await pinRes.json();
     members = await memRes.json();
     updateCatColWidth();
@@ -1155,13 +1155,13 @@ async function load() {
 }
 
 // 分類設定ダイアログ
-const catDialog = document.getElementById('cat-dialog');
-const catList = document.getElementById('cat-list');
-const catError = document.getElementById('cat-error');
+const expCatDialog = document.getElementById('exp-cat-dialog');
+const expCatList = document.getElementById('exp-cat-list');
+const expCatError = document.getElementById('exp-cat-error');
 // 編集中の一覧。id は既存の分類のみ持つ
-let catDraft = [];
+let expCatDraft = [];
 
-function addCatRow(c) {
+function addExpCatRow(c) {
   const row = document.createElement('li');
   row.className = 'cat-trow';
   const grip = document.createElement('button');
@@ -1225,8 +1225,8 @@ function addCatRow(c) {
     delSlot.appendChild(del);
   }
   row.append(gripSlot, iconSlot, name, desc, delSlot);
-  catList.appendChild(row);
-  catDraft.push(c);
+  expCatList.appendChild(row);
+  expCatDraft.push(c);
 
   row.addEventListener('input', () => {
     c.name = name.value;
@@ -1237,45 +1237,45 @@ function addCatRow(c) {
       gripSlot.appendChild(grip);
       iconSlot.appendChild(iconBtn);
       delSlot.appendChild(del);
-      addCatRow({ name: '', description: '', icon: '' });
+      addExpCatRow({ name: '', description: '', icon: '' });
     }
   });
   del.addEventListener('click', () => {
     row.remove();
-    catDraft.splice(catDraft.indexOf(c), 1);
+    expCatDraft.splice(expCatDraft.indexOf(c), 1);
   });
   grip.addEventListener('pointerdown', (e) => startCatDrag(e, row, grip));
   grip.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     e.preventDefault();
-    if (catDrag) return;
-    const rows = [...catList.children];
+    if (expCatDrag) return;
+    const rows = [...expCatList.children];
     const i = rows.indexOf(row);
     // 掴んだ行は DOM から外さず隣の行を動かす(フォーカスを保つため)。末尾の空行とは入れ替えない
     const j = e.key === 'ArrowUp' ? i - 1 : i + 1;
     if (j < 0 || j >= rows.length - 1) return;
-    if (j < i) catList.insertBefore(rows[j], row.nextSibling);
-    else catList.insertBefore(rows[j], row);
-    [catDraft[i], catDraft[j]] = [catDraft[j], catDraft[i]];
+    if (j < i) expCatList.insertBefore(rows[j], row.nextSibling);
+    else expCatList.insertBefore(rows[j], row);
+    [expCatDraft[i], expCatDraft[j]] = [expCatDraft[j], expCatDraft[i]];
     row.scrollIntoView({ block: 'nearest' });
   });
 }
 
 // 分類の行のドラッグ中の状態。ドラッグ中でなければ null
-let catDrag = null;
+let expCatDrag = null;
 
 // 掴む部分の pointerdown でドラッグを始める。動かす間は transform だけを変え、
-// 離したときに1回だけ DOM と catDraft の順を入れ替える
+// 離したときに1回だけ DOM と expCatDraft の順を入れ替える
 function startCatDrag(e, row, grip) {
-  if (catDrag || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (expCatDrag || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
   e.preventDefault();
   grip.focus();
-  const all = [...catList.children];
+  const all = [...expCatList.children];
   const rows = all.slice(0, -1); // 末尾の空行は動かさない
   const from = rows.indexOf(row);
   if (from < 0) return;
-  const listTop = () => catList.getBoundingClientRect().top - catList.clientTop;
-  const contentY = (clientY) => clientY - listTop() + catList.scrollTop;
+  const listTop = () => expCatList.getBoundingClientRect().top - expCatList.clientTop;
+  const contentY = (clientY) => clientY - listTop() + expCatList.scrollTop;
   const tops = rows.map((r) => r.offsetTop);
   const mids = rows.map((r, i) => tops[i] + r.offsetHeight / 2);
   const h = row.offsetHeight;
@@ -1288,9 +1288,9 @@ function startCatDrag(e, row, grip) {
     to: from,
     raf: 0,
   };
-  catDrag = d;
+  expCatDrag = d;
   grip.setPointerCapture(e.pointerId);
-  catList.classList.add('dragging');
+  expCatList.classList.add('dragging');
   row.classList.add('lifted');
 
   const update = () => {
@@ -1315,15 +1315,15 @@ function startCatDrag(e, row, grip) {
   // 一覧の上端・下端に近づけたら自動でスクロールする
   const autoScroll = () => {
     d.raf = 0;
-    const rect = catList.getBoundingClientRect();
+    const rect = expCatList.getBoundingClientRect();
     const edge = Math.min(40, rect.height / 4);
     let v = 0;
     if (d.clientY < rect.top + edge) v = -Math.ceil((rect.top + edge - d.clientY) / 4);
     else if (d.clientY > rect.bottom - edge) v = Math.ceil((d.clientY - (rect.bottom - edge)) / 4);
     if (v === 0) return;
-    const before = catList.scrollTop;
-    catList.scrollTop += Math.max(-20, Math.min(20, v));
-    if (catList.scrollTop !== before) update();
+    const before = expCatList.scrollTop;
+    expCatList.scrollTop += Math.max(-20, Math.min(20, v));
+    if (expCatList.scrollTop !== before) update();
     d.raf = requestAnimationFrame(autoScroll);
   };
   const onMove = (ev) => {
@@ -1333,21 +1333,21 @@ function startCatDrag(e, row, grip) {
     if (!d.raf) d.raf = requestAnimationFrame(autoScroll);
   };
   const finish = (commit) => {
-    if (catDrag !== d) return;
-    catDrag = null;
+    if (expCatDrag !== d) return;
+    expCatDrag = null;
     if (d.raf) cancelAnimationFrame(d.raf);
     grip.removeEventListener('pointermove', onMove);
     grip.removeEventListener('pointerup', onUp);
     grip.removeEventListener('pointercancel', onCancel);
     grip.removeEventListener('lostpointercapture', onCancel);
     // transition を外してから transform を戻すので、入れ替え後の位置へ動いて見えない
-    catList.classList.remove('dragging');
+    expCatList.classList.remove('dragging');
     row.classList.remove('lifted');
     for (const r of rows) r.style.transform = '';
     if (commit && d.to !== from) {
-      catList.insertBefore(row, d.to > from ? rows[d.to].nextSibling : rows[d.to]);
-      const [c] = catDraft.splice(from, 1);
-      catDraft.splice(d.to, 0, c);
+      expCatList.insertBefore(row, d.to > from ? rows[d.to].nextSibling : rows[d.to]);
+      const [c] = expCatDraft.splice(from, 1);
+      expCatDraft.splice(d.to, 0, c);
       grip.focus();
     }
   };
@@ -1367,37 +1367,37 @@ function startCatDrag(e, row, grip) {
   grip.addEventListener('lostpointercapture', onCancel);
 }
 
-function openCatDialog() {
-  catDrag = null;
-  catList.textContent = '';
-  catError.textContent = '';
-  catDraft = [];
-  for (const c of categories) addCatRow({ id: c.id, name: c.name, description: c.description, icon: c.icon || '' });
-  addCatRow({ name: '', description: '', icon: '' });
-  catDialog.showModal();
+function openExpCatDialog() {
+  expCatDrag = null;
+  expCatList.textContent = '';
+  expCatError.textContent = '';
+  expCatDraft = [];
+  for (const c of expenseCategories) addExpCatRow({ id: c.id, name: c.name, description: c.description, icon: c.icon || '' });
+  addExpCatRow({ name: '', description: '', icon: '' });
+  expCatDialog.showModal();
 }
 
-async function saveCategories() {
-  const body = catDraft
+async function saveExpenseCategories() {
+  const body = expCatDraft
     .filter((c) => c.name.trim() !== '')
     .map((c) => {
       const o = { name: c.name.trim(), description: c.description, icon: c.icon || '' };
       return c.id === undefined ? o : { id: c.id, ...o };
     });
   try {
-    const res = await fetch('/api/categories', {
+    const res = await fetch('/api/expense-categories', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(await res.text());
-    categories = await res.json();
+    expenseCategories = await res.json();
     updateCatColWidth();
   } catch (e) {
-    catError.textContent = '保存に失敗しました: ' + e.message;
+    expCatError.textContent = '保存に失敗しました: ' + e.message;
     return;
   }
-  catDialog.close();
+  expCatDialog.close();
   try {
     await loadTransactions();
     statusEl.textContent = '';
@@ -1406,9 +1406,9 @@ async function saveCategories() {
   }
 }
 
-document.getElementById('cat-settings').addEventListener('click', openCatDialog);
-document.getElementById('cat-cancel').addEventListener('click', () => catDialog.close());
-document.getElementById('cat-ok').addEventListener('click', saveCategories);
+document.getElementById('exp-cat-settings').addEventListener('click', openExpCatDialog);
+document.getElementById('exp-cat-cancel').addEventListener('click', () => expCatDialog.close());
+document.getElementById('exp-cat-ok').addEventListener('click', saveExpenseCategories);
 
 // アイコン選択ダイアログ
 const iconDialog = document.getElementById('icon-dialog');
@@ -1705,7 +1705,7 @@ function parseImport(text) {
       if (date === null) { date = ''; bad('日付を解釈できません: ' + col(0)); }
     }
     const category = col(3);
-    if (category !== '' && !categories.some((x) => x.name === category)) bad('未定義の分類です: ' + category);
+    if (category !== '' && !expenseCategories.some((x) => x.name === category)) bad('未定義の分類です: ' + category);
     const intOf = (s) => {
       const v = s.replace(/[\u00A5\uFFE5\\,\uFF0C\s]/g, '');
       return /^-?\d+$/.test(v) ? Number(v) : null;
@@ -1792,39 +1792,39 @@ document.getElementById('import-cancel').addEventListener('click', () => importD
 document.getElementById('import-ok').addEventListener('click', runImport);
 
 // 分類インポート
-const catImportDialog = document.getElementById('cat-import-dialog');
-const catImportText = document.getElementById('cat-import-text');
-const catImportError = document.getElementById('cat-import-error');
+const expCatImportDialog = document.getElementById('exp-cat-import-dialog');
+const expCatImportText = document.getElementById('exp-cat-import-text');
+const expCatImportError = document.getElementById('exp-cat-import-error');
 
-async function runCatImport() {
-  catImportError.textContent = '';
-  const seen = new Set(categories.map((c) => c.name));
+async function runExpCatImport() {
+  expCatImportError.textContent = '';
+  const seen = new Set(expenseCategories.map((c) => c.name));
   const added = [];
-  for (const line of catImportText.value.split('\n')) {
+  for (const line of expCatImportText.value.split('\n')) {
     const name = line.trim();
     if (name === '' || seen.has(name)) continue;
     seen.add(name);
     added.push({ name, description: '' });
   }
   if (added.length === 0) {
-    catImportError.textContent = '追加する分類がありません';
+    expCatImportError.textContent = '追加する分類がありません';
     return;
   }
-  const body = categories.map((c) => ({ id: c.id, name: c.name, description: c.description })).concat(added);
+  const body = expenseCategories.map((c) => ({ id: c.id, name: c.name, description: c.description })).concat(added);
   try {
-    const res = await fetch('/api/categories', {
+    const res = await fetch('/api/expense-categories', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(await res.text());
-    categories = await res.json();
+    expenseCategories = await res.json();
     updateCatColWidth();
   } catch (e) {
-    catImportError.textContent = 'インポートに失敗しました: ' + e.message;
+    expCatImportError.textContent = 'インポートに失敗しました: ' + e.message;
     return;
   }
-  catImportDialog.close();
+  expCatImportDialog.close();
   try {
     await loadTransactions();
     statusEl.textContent = '';
@@ -1833,14 +1833,14 @@ async function runCatImport() {
   }
 }
 
-document.getElementById('cat-import-open').addEventListener('click', () => {
-  catImportText.value = '';
-  catImportError.textContent = '';
-  catImportDialog.showModal();
-  catImportText.focus();
+document.getElementById('exp-cat-import-open').addEventListener('click', () => {
+  expCatImportText.value = '';
+  expCatImportError.textContent = '';
+  expCatImportDialog.showModal();
+  expCatImportText.focus();
 });
-document.getElementById('cat-import-cancel').addEventListener('click', () => catImportDialog.close());
-document.getElementById('cat-import-ok').addEventListener('click', runCatImport);
+document.getElementById('exp-cat-import-cancel').addEventListener('click', () => expCatImportDialog.close());
+document.getElementById('exp-cat-import-ok').addEventListener('click', runExpCatImport);
 
 
 // レシート取り込み

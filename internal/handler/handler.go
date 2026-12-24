@@ -36,8 +36,8 @@ func New(db *sql.DB, rq *receipt.Queue) (http.Handler, error) {
 	mux.HandleFunc("PUT /api/transactions/order", a.reorderTransactions)
 	mux.HandleFunc("PUT /api/transactions/{id}", a.updateTransaction)
 	mux.HandleFunc("DELETE /api/transactions/{id}", a.deleteTransaction)
-	mux.HandleFunc("GET /api/categories", a.listCategories)
-	mux.HandleFunc("PUT /api/categories", a.replaceCategories)
+	mux.HandleFunc("GET /api/expense-categories", a.listExpenseCategories)
+	mux.HandleFunc("PUT /api/expense-categories", a.replaceExpenseCategories)
 	mux.HandleFunc("GET /api/members", a.listMembers)
 	mux.HandleFunc("PUT /api/members", a.replaceMembers)
 	mux.HandleFunc("GET /api/members/{id}/icon", a.getMemberIcon)
@@ -182,8 +182,8 @@ func (a *api) deleteTransaction(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a *api) listCategories(w http.ResponseWriter, r *http.Request) {
-	list, err := store.ListCategories(a.db)
+func (a *api) listExpenseCategories(w http.ResponseWriter, r *http.Request) {
+	list, err := store.ListExpenseCategories(a.db)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -191,9 +191,9 @@ func (a *api) listCategories(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// replaceCategories は分類の一覧全体を本文の配列で置き換え、置き換え後の一覧を返す。
-func (a *api) replaceCategories(w http.ResponseWriter, r *http.Request) {
-	var list []store.Category
+// replaceExpenseCategories は支出の分類の一覧全体を本文の配列で置き換え、置き換え後の一覧を返す。
+func (a *api) replaceExpenseCategories(w http.ResponseWriter, r *http.Request) {
+	var list []store.ExpenseCategory
 	if err := json.NewDecoder(r.Body).Decode(&list); err != nil {
 		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
 		return
@@ -202,9 +202,9 @@ func (a *api) replaceCategories(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "分類の配列が無い", http.StatusBadRequest)
 		return
 	}
-	list, err := store.ReplaceCategories(a.db, list)
+	list, err := store.ReplaceExpenseCategories(a.db, list)
 	if err != nil {
-		var invalid *store.InvalidCategoriesError
+		var invalid *store.InvalidExpenseCategoriesError
 		if errors.As(err, &invalid) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
