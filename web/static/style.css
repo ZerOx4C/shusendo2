@@ -55,6 +55,42 @@ input, textarea, select, [contenteditable], [contenteditable] * {
   font: inherit;
   padding: 0.2rem 0.4rem;
 }
+/* 収入/支出の切り替え。2つのボタンを連結し、選んでいる方を塗る */
+.mode-switch {
+  display: inline-flex;
+  margin-left: 0.5rem;
+  border: 1px solid #1f5bb8;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.mode-switch button {
+  border: 0;
+  background: #fff;
+  color: #1f5bb8;
+  cursor: pointer;
+  font-size: 1.2rem;
+  padding: 0.2rem 0.6rem;
+}
+.mode-switch button + button {
+  border-left: 1px solid #1f5bb8;
+}
+.mode-switch button:hover {
+  background: #e8f0fc;
+}
+.mode-switch button.selected {
+  background: #1f5bb8;
+  color: #fff;
+}
+.mode-switch button:focus-visible {
+  outline-offset: -3px;
+}
+/* 右端のボタン群を右へ寄せる */
+.month-bar-spacer {
+  flex: 1;
+}
+.month-bar .import-btn[hidden] {
+  display: none;
+}
 /* 行ヘッダーはスクロール領域の外の別の表(#thead-wrap)に置き、縦スクロールバーが明細の横にだけ出るようにする。
    右の罫線の幅(本体の縦スクロールバーの幅)と横スクロールの位置は app.js の linkHeader が本体に合わせる */
 .thead-wrap {
@@ -140,17 +176,17 @@ td.grip button {
 td.grip button:hover {
   background: #e8e8e8;
 }
-#rows.dragging tr.lifted {
+tbody.dragging tr.lifted {
   position: relative;
   z-index: 3;
   background: #fff;
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
 }
-#rows.dragging tr.lifted td.grip button {
+tbody.dragging tr.lifted td.grip button {
   cursor: grabbing;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #rows.dragging tr:not(.lifted) {
+  tbody.dragging tr:not(.lifted) {
     transition: transform 150ms ease;
   }
 }
@@ -293,6 +329,7 @@ th {
 }
 /* 分類の見出し: 「分類」と設定ボタンを1行に並べる(列幅は app.js がこの幅以上にする) */
 th:has(#exp-cat-settings),
+th:has(#inc-cat-settings),
 th:has(.mem-settings) {
   white-space: nowrap;
 }
@@ -853,9 +890,6 @@ td.weight .cat-cell {
 .month-bar .import-btn {
   font: inherit;
   padding: 0.2rem 0.6rem;
-}
-.month-bar #receipt-open {
-  margin-left: auto;
 }
 #import-text,
 #exp-cat-import-text {

@@ -1,24 +1,33 @@
-// 取引リスト画面
+// 取引リスト画面(支出リストと収入リストを切り替えて表示する)
 'use strict';
 
-const rowsEl = document.getElementById('rows');
 const scroller = document.getElementById('scroller');
 const statusEl = document.getElementById('status');
 
-// 列定義(総額は計算で求めるため含めない)
+// 支出リストの列定義(総額は計算で求めるため含めない)
 const fields = [
   { key: 'date', type: 'date' },
   { key: 'payee', type: 'text' },
   { key: 'purpose', type: 'text' },
   { key: 'category', type: 'category' },
-  { key: 'unitPrice', type: 'number', fmt: formatYen },
+  { key: 'unitPrice', type: 'number', fmt: formatYen, neg: true },
   { key: 'taxRate', type: 'number', fmt: (n) => n + '%' }, // 消費税率(%)。総額の計算には使わない
   { key: 'quantity', type: 'number', fmt: (n) => 'x ' + n },
   { key: 'note', type: 'text' },
 ];
 
-// 入力候補(支出先・内容)。列ごとに datalist を用意し、値を追加すると反映する
-const suggestKeys = ['payee', 'purpose'];
+// 収入リストの列定義
+const incomeFields = [
+  { key: 'date', type: 'date' },
+  { key: 'source', type: 'text' },
+  { key: 'content', type: 'text' },
+  { key: 'category', type: 'category' },
+  { key: 'amount', type: 'number', fmt: formatYen, neg: true },
+  { key: 'note', type: 'text' },
+];
+
+// 入力候補(支出先・内容・収入元・収入の内容)。列ごとに datalist を用意し、値を追加すると反映する
+const suggestKeys = ['payee', 'purpose', 'source', 'content'];
 const suggestSets = {};
 for (const k of suggestKeys) {
   suggestSets[k] = new Set();
@@ -35,65 +44,140 @@ function addSuggestion(key, value) {
   document.getElementById('list-' + key).appendChild(opt);
 }
 
-// 支出の分類の一覧(GET /api/expense-categories)。起動時に読み込む
-let expenseCategories = [];
-// メンバーの一覧(GET /api/members)。起動時に読み込む
+// メンバーの一覧(GET /api/members)。起動時に読み込む。支出と収入で共通
 let members = [];
 // 画面が持つ取引(空行を含む)。分類の自動割り当てで同じ内容の取引を探すのに使う
 const transactions = [];
+// 画面が持つ収入(空行を含む)
+const incomes = [];
 
-// ピン留めした「支出先、内容、分類」の組(GET /api/pins)。起動時に読み込む
-let pins = [];
+// 支出リストと収入リストの設定と、それぞれの分類・ピン留めの一覧(起動時に読み込む)
+const EXPENSE = {
+  name: 'expense',
+  label: '取引',
+  api: '/api/transactions',
+  catApi: '/api/expense-categories',
+  pinApi: '/api/pins',
+  items: transactions,
+  categories: [],
+  pins: [],
+  fields,
+  pinKeys: ['payee', 'purpose', 'category'],
+  pinTitle: 'ピン留め(支出先・内容・分類の組)',
+  weightKeys: ['payer', 'burden'],
+  burdenKey: 'burden',
+  moneyKey: 'unitPrice', // 日付とともに、入ったら保存する重要フィールド
+  hasTotal: true,
+  rowsEl: document.getElementById('rows'),
+  tables: [document.getElementById('thead-expense'), document.getElementById('table-expense')],
+  catSettings: document.getElementById('exp-cat-settings'),
+  catTitle: '支出の分類',
+  newBlank() {
+    return { date: '', payee: '', purpose: '', category: '', unitPrice: 0, taxRate: 0, quantity: 1, note: '', payer: [], burden: defaultBurden(), accountMonth: '' };
+  },
+  isEmpty(t) {
+    return t.date === '' && t.payee === '' && t.purpose === '' && t.category === '' && t.note === '' &&
+      t.unitPrice === 0 && t.taxRate === 0 && t.quantity === 1 &&
+      t.payer.length === 0 && isDefaultBurden(t.burden);
+  },
+  // APIが返した取引の欠けた項目を既定値で埋める
+  normalize(t) {
+    if (t.taxRate === undefined) t.taxRate = 0;
+    if (t.category === undefined) t.category = '';
+    if (t.accountMonth === undefined) t.accountMonth = '';
+    if (!t.payer) t.payer = [];
+    if (!t.burden) t.burden = defaultBurden();
+    return t;
+  },
+};
+const INCOME = {
+  name: 'income',
+  label: '収入',
+  api: '/api/incomes',
+  catApi: '/api/income-categories',
+  pinApi: '/api/income-pins',
+  items: incomes,
+  categories: [],
+  pins: [],
+  fields: incomeFields,
+  pinKeys: ['source', 'content', 'category'],
+  pinTitle: 'ピン留め(収入元・内容・分類の組)',
+  weightKeys: ['receiver', 'attribution'],
+  burdenKey: 'attribution',
+  moneyKey: 'amount',
+  hasTotal: false,
+  rowsEl: document.getElementById('income-rows'),
+  tables: [document.getElementById('thead-income'), document.getElementById('table-income')],
+  catSettings: document.getElementById('inc-cat-settings'),
+  catTitle: '収入の分類',
+  newBlank() {
+    return { date: '', source: '', content: '', category: '', amount: 0, note: '', receiver: [], attribution: defaultBurden(), accountMonth: '' };
+  },
+  isEmpty(t) {
+    return t.date === '' && t.source === '' && t.content === '' && t.category === '' && t.note === '' &&
+      t.amount === 0 && t.receiver.length === 0 && isDefaultBurden(t.attribution);
+  },
+  normalize(t) {
+    if (t.category === undefined) t.category = '';
+    if (t.accountMonth === undefined) t.accountMonth = '';
+    if (!t.receiver) t.receiver = [];
+    if (!t.attribution) t.attribution = defaultBurden();
+    return t;
+  },
+};
+// 表示中のリスト。開いたときは支出
+let mode = EXPENSE;
 
-// 取引と同じ組のピン留めを返す(前後の空白は除いて比べる)。無ければ undefined
-function findPin(t) {
-  const payee = t.payee.trim();
-  const purpose = t.purpose.trim();
-  const category = t.category.trim();
-  return pins.find((p) => p.payee === payee && p.purpose === purpose && p.category === category);
+// 行と同じ組のピン留めを返す(前後の空白は除いて比べる)。無ければ undefined
+function findPin(t, m = mode) {
+  return m.pins.find((p) => m.pinKeys.every((k) => p[k] === t[k].trim()));
 }
 
-// 支出先・内容・分類がすべて空の組はピン留めできない
-function isPinKeyEmpty(t) {
-  return t.payee.trim() === '' && t.purpose.trim() === '' && t.category.trim() === '';
+// ピン留めの組(支出は支出先・内容・分類、収入は収入元・内容・分類)がすべて空の行はピン留めできない
+function isPinKeyEmpty(t, m = mode) {
+  return m.pinKeys.every((k) => t[k].trim() === '');
 }
 
-// 取引の組をピン留め/解除し、表を描き直す(スクロール位置は保つ)
-async function togglePin(t) {
+// 行の組をピン留め/解除し、表を描き直す(スクロール位置は保つ)
+async function togglePin(t, m = mode) {
   try {
-    const p = findPin(t);
+    const p = findPin(t, m);
     if (p) {
-      const res = await fetch('/api/pins/' + p.id, { method: 'DELETE' });
+      const res = await fetch(m.pinApi + '/' + p.id, { method: 'DELETE' });
       if (!res.ok && res.status !== 404) throw new Error(await res.text());
-      pins = pins.filter((x) => x.id !== p.id);
+      m.pins = m.pins.filter((x) => x.id !== p.id);
     } else {
-      if (isPinKeyEmpty(t)) return;
-      const res = await fetch('/api/pins', {
+      if (isPinKeyEmpty(t, m)) return;
+      const body = {};
+      for (const k of m.pinKeys) body[k] = t[k];
+      const res = await fetch(m.pinApi, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payee: t.payee, purpose: t.purpose, category: t.category }),
+        body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error(await res.text());
       const np = await res.json();
-      if (!pins.some((x) => x.id === np.id)) pins.push(np);
+      if (!m.pins.some((x) => x.id === np.id)) m.pins.push(np);
     }
     statusEl.textContent = '';
   } catch (e) {
     statusEl.textContent = 'ピン留めに失敗しました: ' + e.message;
     return;
   }
+  if (m !== mode) return;
   const top = scroller.scrollTop;
   renderRows();
   scroller.scrollTop = top;
 }
 
+// 分類の判定・アイコンは表示中のリストの分類の一覧で行う(行は表示中のリストのものだけ描くため)
 function isValidCategory(name) {
-  return expenseCategories.some((c) => c.name === name);
+  return mode.categories.some((c) => c.name === name);
 }
 
 // 分類のアイコン名(Tabler Icons)。未設定・未定義の分類は空文字
 function categoryIcon(name) {
-  const c = expenseCategories.find((x) => x.name === name);
+  const c = mode.categories.find((x) => x.name === name);
   return c && c.icon ? c.icon : '';
 }
 
@@ -218,9 +302,9 @@ function buildCategoryCell(td, t, onPick) {
     menu = document.createElement('div');
     menu.className = 'cat-menu';
     // 先頭は分類を外すための項目
-    const opts = [{ name: '', label: '(なし)', description: '', icon: '' }, ...expenseCategories];
+    const opts = [{ name: '', label: '(なし)', description: '', icon: '' }, ...mode.categories];
     // どれかにアイコンがあれば、名前の頭をそろえるため全項目にアイコンの枠を置く
-    const withIcon = expenseCategories.some((c) => c.icon);
+    const withIcon = mode.categories.some((c) => c.icon);
     items = opts.map((c, i) => {
       const el = document.createElement('div');
       el.className = 'cat-item';
@@ -365,9 +449,11 @@ document.getElementById('weight-ok').addEventListener('click', () => { if (wOnOk
 
 // 削除確認ダイアログ。「削除」で onOk を呼ぶ。キャンセル・Esc では何もしない
 const dDialog = document.getElementById('delete-dialog');
+const dTitle = document.getElementById('delete-title');
 const dMessage = document.getElementById('delete-message');
 let dOnOk = null;
-function openDeleteDialog(message, onOk) {
+function openDeleteDialog(title, message, onOk) {
+  dTitle.textContent = title;
   dMessage.textContent = message;
   dOnOk = onOk;
   dDialog.showModal();
@@ -378,10 +464,14 @@ document.getElementById('delete-ok').addEventListener('click', () => {
   if (dOnOk) dOnOk();
 });
 
-// 立替(key='payer')・負担(key='burden')のセルを作る。分類セルと同じ形のポップアップメニューで、
-// メンバー(負担は先頭に家計)と「詳細設定」を選ばせる。選んで値が変わったら onPick を呼ぶ
+// 重みの組の列の見出し。受領は立替、帰属は負担と同じ扱いにする
+const weightLabels = { payer: '立替', burden: '負担', receiver: '受領', attribution: '帰属' };
+
+// 立替(key='payer')・負担(key='burden')、受領(key='receiver')・帰属(key='attribution')のセルを作る。
+// 分類セルと同じ形のポップアップメニューで、メンバー(負担・帰属は先頭に家計)と「詳細設定」を選ばせる。
+// 選んで値が変わったら onPick を呼ぶ
 function buildWeightCell(td, t, key, onPick, isShown = () => true) {
-  const isBurden = key === 'burden';
+  const isBurden = key === 'burden' || key === 'attribution';
   td.className = 'category weight';
   const cell = document.createElement('div');
   cell.className = 'cat-cell';
@@ -448,7 +538,7 @@ function buildWeightCell(td, t, key, onPick, isShown = () => true) {
     for (const w of t[key]) {
       if (!isValidWeightId(w.memberId)) rows.push({ memberId: w.memberId, label: weightName(w.memberId) });
     }
-    openWeightDialog(isBurden ? '負担の詳細設定' : '立替の詳細設定', rows, t[key], !isBurden, (list) => {
+    openWeightDialog(weightLabels[key] + 'の詳細設定', rows, t[key], !isBurden, (list) => {
       set(list);
       close(); // ダイアログを閉じるとセルにフォーカスが戻りメニューが開くので閉じておく
     });
@@ -539,41 +629,29 @@ function formatYen(n) {
   return (n < 0 ? '-' : '') + '¥' + Math.abs(n).toLocaleString('en-US');
 }
 
-// 単価が未入力(0)のときは総額を表示しない
+// 単価が未入力(0)のときは総額を表示しない(支出のみ)
 function formatTotal(t) {
   return t.unitPrice === 0 ? '' : formatYen(t.unitPrice * t.quantity);
 }
 
-function newBlank() {
-  return { date: '', payee: '', purpose: '', category: '', unitPrice: 0, taxRate: 0, quantity: 1, note: '', payer: [], burden: defaultBurden(), accountMonth: '' };
-}
-
-function isEmpty(t) {
-  return t.date === '' && t.payee === '' && t.purpose === '' && t.category === '' && t.note === '' &&
-    t.unitPrice === 0 && t.taxRate === 0 && t.quantity === 1 &&
-    t.payer.length === 0 && isDefaultBurden(t.burden);
-}
-
-// 取引を追加して行を描画する
+// 表示中のリストに行(取引・収入)を追加して描画する
 function addRow(t) {
-  if (t.taxRate === undefined) t.taxRate = 0;
-  if (t.accountMonth === undefined) t.accountMonth = '';
-  if (t.category === undefined) t.category = '';
-  if (!t.payer) t.payer = [];
-  if (!t.burden) t.burden = defaultBurden();
-  transactions.push(t);
+  mode.normalize(t);
+  mode.items.push(t);
   renderRow(t);
 }
 
-// 行を描画する(transactions には触れない)。t.id が無ければ入力前の空行で、入力を始めた時点でサーバーに作成する。
+// 表示中のリストの行を描画する(items には触れない)。t.id が無ければ入力前の空行で、入力を始めた時点でサーバーに作成する。
 // placeholder が真なら、ピン留めした組のプレースホルダー行として描く。重要フィールドが入るまで保存せず、
-// 入ったら取引を作って transactions に加える(下に空行は足さない)
+// 入ったら作って items に加える(下に空行は足さない)
 function renderRow(t, placeholder = false) {
+  // 行を描いたときのリスト。保存などの非同期の処理はこのリストに対して行う
+  const m = mode;
   const tr = document.createElement('tr');
   if (placeholder) tr.className = 'placeholder';
   let creating = t.id === undefined ? null : Promise.resolve();
-  // 未保存の行では、初期値のままの件数と負担を表示しない(利用者が操作したら表示する)
-  const touched = { quantity: false, burden: false };
+  // 未保存の行では、初期値のままの件数と負担(帰属)を表示しない(利用者が操作したら表示する)
+  const touched = { quantity: false, [m.burdenKey]: false };
   const isShown = (key) => creating !== null || touched[key];
   const renders = {};
   // 左端のピン留めボタン。保存済みの行とプレースホルダー行にだけ出す
@@ -592,12 +670,12 @@ function renderRow(t, placeholder = false) {
   pinBtn.type = 'button';
   pinBtn.tabIndex = -1;
   const updatePin = () => {
-    const pinned = findPin(t) !== undefined;
+    const pinned = findPin(t, m) !== undefined;
     pinBtn.className = 'ti ' + (pinned ? 'ti-pinned pinned' : 'ti-pin');
-    pinBtn.title = pinned ? 'ピン留めを解除' : 'ピン留め(支出先・内容・分類の組)';
-    pinBtn.disabled = !pinned && isPinKeyEmpty(t);
+    pinBtn.title = pinned ? 'ピン留めを解除' : m.pinTitle;
+    pinBtn.disabled = !pinned && isPinKeyEmpty(t, m);
   };
-  pinBtn.addEventListener('click', () => togglePin(t));
+  pinBtn.addEventListener('click', () => togglePin(t, m));
   if (t.id !== undefined || placeholder) pinTd.appendChild(pinBtn);
   if (t.id !== undefined && !placeholder) gripTd.appendChild(gripBtn);
   tr.append(gripTd, pinTd);
@@ -611,12 +689,12 @@ function renderRow(t, placeholder = false) {
 
   const showStatus = (msg) => { statusEl.textContent = msg; };
 
-  // 取引を作る。計上月は作った時点で選択中の月にする(以後の PUT でもこの値を送る)
+  // 取引(収入)を作る。計上月は作った時点で選択中の月にする(以後の PUT でもこの値を送る)
   const create = () => {
     t.accountMonth = viewMonth;
     creating = (async () => {
       try {
-        const res = await fetch('/api/transactions', {
+        const res = await fetch(m.api, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ accountMonth: t.accountMonth }),
@@ -633,8 +711,8 @@ function renderRow(t, placeholder = false) {
     return creating;
   };
 
-  // 重要フィールド(日付・単価)が入っているか
-  const hasKey = () => t.date !== '' || t.unitPrice !== 0;
+  // 重要フィールド(日付と、支出は単価・収入は金額)が入っているか
+  const hasKey = () => t.date !== '' || t[m.moneyKey] !== 0;
 
   // 空行に重要フィールドが入力されたら取引を作って通常の行にして、下に新しい空行を出す
   const activate = () => {
@@ -647,10 +725,11 @@ function renderRow(t, placeholder = false) {
     if (placeholder) {
       placeholder = false;
       tr.classList.remove('placeholder');
-      transactions.push(t);
+      m.items.push(t);
       return;
     }
-    addRow(newBlank());
+    if (m !== mode) return;
+    addRow(m.newBlank());
     scrollToBottom();
   };
 
@@ -658,20 +737,20 @@ function renderRow(t, placeholder = false) {
     try {
       if (creating) await creating;
       if (t.id !== undefined) {
-        const res = await fetch('/api/transactions/' + t.id, { method: 'DELETE' });
+        const res = await fetch(m.api + '/' + t.id, { method: 'DELETE' });
         if (!res.ok) throw new Error(await res.text());
       }
       tr.remove();
-      const i = transactions.indexOf(t);
-      if (i >= 0) transactions.splice(i, 1);
+      const i = m.items.indexOf(t);
+      if (i >= 0) m.items.splice(i, 1);
       showStatus('');
     } catch (e) {
       showStatus('削除に失敗しました: ' + e.message);
     }
   };
   delBtn.addEventListener('click', () => {
-    const info = [t.date, t.payee, t.purpose].filter((x) => x).join(' ');
-    openDeleteDialog(info ? '「' + info + '」を削除しますか?' : 'この取引を削除しますか?', remove);
+    const info = [t.date, t[m.pinKeys[0]], t[m.pinKeys[1]]].filter((x) => x).join(' ');
+    openDeleteDialog(m.label + 'の削除', info ? '「' + info + '」を削除しますか?' : 'この' + m.label + 'を削除しますか?', remove);
   });
 
   tr.addEventListener('input', activate);
@@ -679,12 +758,13 @@ function renderRow(t, placeholder = false) {
   tr.addEventListener('focusout', (ev) => {
     if (ev.relatedTarget && tr.contains(ev.relatedTarget)) return;
     // 作成済みで中身が空に戻った行は消す(未入力の末尾の空行は残す)
-    if (creating && isEmpty(t)) remove();
+    if (creating && m.isEmpty(t)) remove();
   });
 
   const totalTd = document.createElement('td');
   totalTd.className = 'total';
-  const updateTotal = () => { totalTd.textContent = formatTotal(t); };
+  // 総額は支出リストだけの列
+  const updateTotal = () => { if (m.hasTotal) totalTd.textContent = formatTotal(t); };
 
   const save = async () => {
     try {
@@ -693,7 +773,7 @@ function renderRow(t, placeholder = false) {
         await create();
       }
       await creating;
-      const res = await fetch('/api/transactions/' + t.id, {
+      const res = await fetch(m.api + '/' + t.id, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(t),
@@ -708,17 +788,18 @@ function renderRow(t, placeholder = false) {
   // 分類セルの表示を更新する(分類セルを作った時点で差し替える)
   let renderCategory = () => {};
 
-  for (const f of fields) {
+  for (const f of m.fields) {
     if (f.key === 'note') {
-      tr.appendChild(totalTd);
-      for (const key of ['payer', 'burden']) {
+      if (m.hasTotal) tr.appendChild(totalTd);
+      for (const key of m.weightKeys) {
+        const isBurden = key === m.burdenKey;
         const wtd = document.createElement('td');
         const rd = buildWeightCell(wtd, t, key, () => {
-          if (key === 'burden') { touched.burden = true; rd(); }
+          if (isBurden) { touched[key] = true; rd(); }
           activate();
           save();
-        }, key === 'burden' ? () => isShown('burden') : undefined);
-        if (key === 'burden') renders.burden = rd;
+        }, isBurden ? () => isShown(key) : undefined);
+        if (isBurden) renders[key] = rd;
         tr.appendChild(wtd);
       }
     }
@@ -791,8 +872,8 @@ function renderRow(t, placeholder = false) {
     input.addEventListener('input', () => {
       if (f.key === 'quantity') touched.quantity = true;
       if (isNum) {
-        // 単価だけは先頭の - を受け付ける(割引など)
-        const neg = f.key === 'unitPrice' && input.value.trim().startsWith('-');
+        // 単価・金額だけは先頭の - を受け付ける(割引など)
+        const neg = f.neg === true && input.value.trim().startsWith('-');
         const digits = input.value.replace(/[^0-9]/g, '');
         const text = (neg ? '-' : '') + digits;
         if (text !== input.value) input.value = text;
@@ -853,7 +934,7 @@ function renderRow(t, placeholder = false) {
   tr.appendChild(delTd);
   updateTotal();
   updatePin();
-  rowsEl.appendChild(tr);
+  m.rowsEl.appendChild(tr);
 }
 
 // 見出しの表を入れた headWrap(overflow: hidden)を、明細のスクロール領域 body に合わせる。
@@ -878,20 +959,16 @@ function scrollToBottom() {
   scroller.scrollTop = scroller.scrollHeight;
 }
 
-async function loadTransactions() {
-  const res = await fetch('/api/transactions');
+// リスト(取引・収入)を全件読み込む。表示中のリストなら表を描き直す
+async function loadItems(m) {
+  const res = await fetch(m.api);
   if (!res.ok) throw new Error(await res.text());
-  transactions.length = 0;
+  m.items.length = 0;
   for (const t of await res.json()) {
-    if (t.taxRate === undefined) t.taxRate = 0;
-    if (t.category === undefined) t.category = '';
-    if (t.accountMonth === undefined) t.accountMonth = '';
-    if (!t.payer) t.payer = [];
-    if (!t.burden) t.burden = defaultBurden();
-    transactions.push(t);
-    for (const k of suggestKeys) addSuggestion(k, t[k]);
+    m.items.push(m.normalize(t));
+    for (const k of suggestKeys) if (k in t) addSuggestion(k, t[k]);
   }
-  renderRows();
+  if (m === mode) renderRows();
 }
 
 // 表示月(YYYY-MM)
@@ -903,69 +980,80 @@ let viewMonth = currentMonthStr();
 const monthPicker = document.getElementById('month-picker');
 monthPicker.value = viewMonth;
 
-// 計上月が選択月の取引と計上月が空の取引だけ行を作り直し、末尾に空行を置く
+// 表示中のリストについて、計上月が選択月の行と計上月が空の行だけ行を作り直し、末尾に空行を置く
 function renderRows() {
-  // 未入力の空行は作り直すので取引から外す
-  for (let i = transactions.length - 1; i >= 0; i--) {
-    if (transactions[i].id === undefined && isEmpty(transactions[i])) transactions.splice(i, 1);
+  const m = mode;
+  const items = m.items;
+  // 未入力の空行は作り直すので一覧から外す
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].id === undefined && m.isEmpty(items[i])) items.splice(i, 1);
   }
   // 重要フィールド待ちで入力途中の行は残す(その行が末尾の入力行になる)
-  const pending = transactions.some((t) => t.id === undefined);
-  rowsEl.textContent = '';
+  const pending = items.some((t) => t.id === undefined);
+  m.rowsEl.textContent = '';
   // 日付ではなく計上月で絞る。計上月が空の行(移行前からある日付が空の行と保存前の行)はどの月にも出す
   const inMonth = (t) => t.accountMonth === '' || t.accountMonth === viewMonth;
   // ピン留めした組の取引がその月に無ければ、プレースホルダー行を先頭に出す(保存前の入力途中の行は対象外)。
-  // 保存済みの取引は手動の順(transactions の順)のまま出す
-  for (const p of pins) {
-    const has = transactions.some((t) => t.id !== undefined && inMonth(t) && findPin(t) === p);
-    if (!has) renderRow({ ...newBlank(), payee: p.payee, purpose: p.purpose, category: p.category }, true);
+  // 保存済みの行は手動の順(items の順)のまま出す
+  for (const p of m.pins) {
+    const has = items.some((t) => t.id !== undefined && inMonth(t) && findPin(t, m) === p);
+    if (!has) {
+      const t = m.newBlank();
+      for (const k of m.pinKeys) t[k] = p[k];
+      renderRow(t, true);
+    }
   }
-  for (const t of transactions) {
+  for (const t of items) {
     if (inMonth(t)) renderRow(t);
   }
-  if (!pending) addRow(newBlank());
+  if (!pending) addRow(m.newBlank());
 }
 
-// 表示中の月の保存済みの取引(transactions の順)
-function monthSaved() {
-  return transactions.filter((t) => t.id !== undefined && (t.accountMonth === '' || t.accountMonth === viewMonth));
+// リストの表示中の月の保存済みの行(items の順)
+function monthSaved(m) {
+  return m.items.filter((t) => t.id !== undefined && (t.accountMonth === '' || t.accountMonth === viewMonth));
 }
 
-// 表示中の月の保存済みの取引を list の順にする。ほかの取引の位置は変えない
-function applyMonthOrder(list) {
+// リストの表示中の月の保存済みの行を list の順にする。ほかの行の位置は変えない
+function applyMonthOrder(m, list) {
   const set = new Set(list);
   let k = 0;
-  for (let i = 0; i < transactions.length; i++) {
-    if (set.has(transactions[i])) transactions[i] = list[k++];
+  for (let i = 0; i < m.items.length; i++) {
+    if (set.has(m.items[i])) m.items[i] = list[k++];
   }
 }
 
-// 表示中の月の保存済みの取引のIDを今の順で保存する。失敗したら prev の並びに戻す
-async function saveOrder(prev) {
+// リストの表示中の月の保存済みの行のIDを今の順で保存する(支出は取引、収入は収入の並べ替えAPI)。
+// 失敗したら prev の並びに戻す
+async function saveOrder(m, prev) {
   try {
-    const res = await fetch('/api/transactions/order', {
+    const res = await fetch(m.api + '/order', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(monthSaved().map((t) => t.id)),
+      body: JSON.stringify(monthSaved(m).map((t) => t.id)),
     });
     if (!res.ok) throw new Error(await res.text());
     statusEl.textContent = '';
   } catch (e) {
-    transactions.splice(0, transactions.length, ...prev);
-    const top = scroller.scrollTop;
-    renderRows();
-    scroller.scrollTop = top;
+    m.items.splice(0, m.items.length, ...prev);
+    if (m === mode) {
+      const top = scroller.scrollTop;
+      renderRows();
+      scroller.scrollTop = top;
+    }
     statusEl.textContent = '並べ替えの保存に失敗しました: ' + e.message;
   }
 }
 
-// 自動ソート。ピン留め → 日付(空は後ろ) → 今の手動の順
+// 自動ソート(支出リストのみ)。ピン留め → 日付(空は後ろ) → 今の手動の順
 async function autoSort() {
+  const m = EXPENSE;
+  if (mode !== m) return;
   const prev = transactions.slice();
-  const list = monthSaved().map((t, i) => ({ t, i }));
+  const list = monthSaved(m).map((t, i) => ({ t, i }));
   list.sort((a, b) => {
-    const pa = findPin(a.t) !== undefined ? 0 : 1;
-    const pb = findPin(b.t) !== undefined ? 0 : 1;
+    const pa = findPin(a.t, m) !== undefined ? 0 : 1;
+    const pb = findPin(b.t, m) !== undefined ? 0 : 1;
     if (pa !== pb) return pa - pb;
     const da = a.t.date, db = b.t.date;
     if (da !== db) {
@@ -975,11 +1063,11 @@ async function autoSort() {
     }
     return a.i - b.i;
   });
-  applyMonthOrder(list.map((x) => x.t));
+  applyMonthOrder(m, list.map((x) => x.t));
   const top = scroller.scrollTop;
   renderRows();
   scroller.scrollTop = top;
-  await saveOrder(prev);
+  await saveOrder(m, prev);
 }
 document.getElementById('auto-sort').addEventListener('click', autoSort);
 
@@ -987,12 +1075,14 @@ document.getElementById('auto-sort').addEventListener('click', autoSort);
 let rowDrag = null;
 
 // 掴む部分の pointerdown でドラッグを始める(分類設定の startCatDrag と同じ作り)。
-// 動かす間は transform だけを変え、離したときに1回だけ DOM と transactions の順を入れ替える。
+// 動かす間は transform だけを変え、離したときに1回だけ DOM と表示中のリストの items の順を入れ替える。
 // 動かせるのは保存済みの行どうしの間だけで、プレースホルダー行と末尾の空行の間や下には入れない
 function startRowDrag(e, row, grip) {
   if (rowDrag || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
   e.preventDefault();
   grip.focus();
+  const m = mode;
+  const rowsEl = m.rowsEl;
   const rows = [...rowsEl.children].filter((r) => r._t && r._t.id !== undefined && !r.classList.contains('placeholder'));
   const from = rows.indexOf(row);
   if (from < 0) return;
@@ -1060,14 +1150,14 @@ function startRowDrag(e, row, grip) {
     row.classList.remove('lifted');
     for (const r of rows) r.style.transform = '';
     if (commit && d.to !== from) {
-      const prev = transactions.slice();
+      const prev = m.items.slice();
       rowsEl.insertBefore(row, d.to > from ? rows[d.to].nextSibling : rows[d.to]);
       const list = rows.map((r) => r._t);
       const [t] = list.splice(from, 1);
       list.splice(d.to, 0, t);
-      applyMonthOrder(list);
+      applyMonthOrder(m, list);
       grip.focus();
-      saveOrder(prev);
+      saveOrder(m, prev);
     }
   };
   const onUp = (ev) => {
@@ -1106,13 +1196,39 @@ monthPicker.addEventListener('change', () => setMonth(monthPicker.value));
 document.getElementById('month-prev').addEventListener('click', () => shiftMonth(-1));
 document.getElementById('month-next').addEventListener('click', () => shiftMonth(1));
 
-// 分類列の幅を、最長の分類名と見出し(分類+設定ボタン)に合わせる。
+// 収入/支出の切り替え。表示する表とボタンの見た目を変え、表示月はそのままで描き直す
+const modeButtons = { expense: document.getElementById('mode-expense'), income: document.getElementById('mode-income') };
+function setMode(m) {
+  if (m === mode) return;
+  const old = mode;
+  mode = m;
+  for (const el of old.tables) el.hidden = true;
+  for (const el of m.tables) el.hidden = false;
+  old.rowsEl.textContent = '';
+  for (const [name, b] of Object.entries(modeButtons)) {
+    const on = name === m.name;
+    b.classList.toggle('selected', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+  // レシート取り込みと取引インポートは支出リストの表示中だけ出す
+  document.getElementById('receipt-open').hidden = m !== EXPENSE;
+  document.getElementById('import-open').hidden = m !== EXPENSE;
+  updateCatColWidth();
+  renderRows();
+  scrollToBottom();
+}
+modeButtons.expense.addEventListener('click', () => setMode(EXPENSE));
+modeButtons.income.addEventListener('click', () => setMode(INCOME));
+
+// 表示中のリストの分類列の幅を、最長の分類名と見出し(分類+設定ボタン)に合わせる。
 // 見出しは CSS で折り返さないようにしてあり、実際に描画された中身の幅を測る。
 // 列幅(table-layout: fixed)はセルの padding と罫線を含むので、それも足す。
+// 隠れている表の見出しは測れないので、リストを切り替えたときにも測り直す
 function updateCatColWidth() {
+  const m = mode;
   // 見出しの表と明細の表の両方の colgroup にある
-  const cols = document.querySelectorAll('col.col-cat');
-  const th = document.querySelector('th:has(#exp-cat-settings)');
+  const cols = m.tables.flatMap((el) => [...el.querySelectorAll('col.col-cat')]);
+  const th = m.catSettings.closest('th');
   if (!cols.length || !th) return;
   const range = document.createRange();
   range.selectNodeContents(th);
@@ -1124,12 +1240,12 @@ function updateCatColWidth() {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   ctx.font = getComputedStyle(document.querySelector('table')).font;
   let nameW = 0;
-  for (const c of expenseCategories) {
+  for (const c of m.categories) {
     // アイコンは 1.1rem 幅で、名前との間を 0.3rem 空ける(.cat-cell の gap)
     const iconW = c.icon ? 1.4 * rem : 0;
     nameW = Math.max(nameW, ctx.measureText(c.name).width + iconW);
   }
-  const cellW = expenseCategories.length ? nameW + rem + 2 : 0; // セルの padding と罫線
+  const cellW = m.categories.length ? nameW + rem + 2 : 0; // セルの padding と罫線
   const w = Math.ceil(Math.max(headW, cellW)) + 'px';
   for (const col of cols) col.style.width = w;
 }
@@ -1139,27 +1255,30 @@ document.fonts.ready.then(updateCatColWidth);
 
 async function load() {
   try {
-    const [expCatRes, pinRes, memRes] = await Promise.all([fetch('/api/expense-categories'), fetch('/api/pins'), fetch('/api/members')]);
-    if (!memRes.ok) throw new Error(await memRes.text());
-    if (!expCatRes.ok) throw new Error(await expCatRes.text());
-    if (!pinRes.ok) throw new Error(await pinRes.text());
-    expenseCategories = await expCatRes.json();
-    pins = await pinRes.json();
-    members = await memRes.json();
+    const urls = ['/api/members', EXPENSE.catApi, EXPENSE.pinApi, INCOME.catApi, INCOME.pinApi];
+    const list = await Promise.all(urls.map(async (u) => {
+      const res = await fetch(u);
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    }));
+    [members, EXPENSE.categories, EXPENSE.pins, INCOME.categories, INCOME.pins] = list;
     updateCatColWidth();
-    await loadTransactions();
+    await Promise.all([loadItems(EXPENSE), loadItems(INCOME)]);
     scrollToBottom();
   } catch (e) {
     statusEl.textContent = '読み込みに失敗しました: ' + e.message;
   }
 }
 
-// 分類設定ダイアログ
+// 分類設定ダイアログ(支出の分類と収入の分類で共通)
 const expCatDialog = document.getElementById('exp-cat-dialog');
+const expCatTitle = document.getElementById('exp-cat-title');
 const expCatList = document.getElementById('exp-cat-list');
 const expCatError = document.getElementById('exp-cat-error');
 // 編集中の一覧。id は既存の分類のみ持つ
 let expCatDraft = [];
+// 編集中の分類のリスト(EXPENSE / INCOME)
+let catTarget = EXPENSE;
 
 function addExpCatRow(c) {
   const row = document.createElement('li');
@@ -1367,17 +1486,21 @@ function startCatDrag(e, row, grip) {
   grip.addEventListener('lostpointercapture', onCancel);
 }
 
-function openExpCatDialog() {
+// m(EXPENSE / INCOME)の分類を編集するダイアログを開く
+function openExpCatDialog(m) {
+  catTarget = m;
+  expCatTitle.textContent = m.catTitle + 'の設定';
   expCatDrag = null;
   expCatList.textContent = '';
   expCatError.textContent = '';
   expCatDraft = [];
-  for (const c of expenseCategories) addExpCatRow({ id: c.id, name: c.name, description: c.description, icon: c.icon || '' });
+  for (const c of m.categories) addExpCatRow({ id: c.id, name: c.name, description: c.description, icon: c.icon || '' });
   addExpCatRow({ name: '', description: '', icon: '' });
   expCatDialog.showModal();
 }
 
 async function saveExpenseCategories() {
+  const m = catTarget;
   const body = expCatDraft
     .filter((c) => c.name.trim() !== '')
     .map((c) => {
@@ -1385,13 +1508,13 @@ async function saveExpenseCategories() {
       return c.id === undefined ? o : { id: c.id, ...o };
     });
   try {
-    const res = await fetch('/api/expense-categories', {
+    const res = await fetch(m.catApi, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(await res.text());
-    expenseCategories = await res.json();
+    m.categories = await res.json();
     updateCatColWidth();
   } catch (e) {
     expCatError.textContent = '保存に失敗しました: ' + e.message;
@@ -1399,14 +1522,15 @@ async function saveExpenseCategories() {
   }
   expCatDialog.close();
   try {
-    await loadTransactions();
+    await loadItems(m);
     statusEl.textContent = '';
   } catch (e) {
     statusEl.textContent = '読み込みに失敗しました: ' + e.message;
   }
 }
 
-document.getElementById('exp-cat-settings').addEventListener('click', openExpCatDialog);
+EXPENSE.catSettings.addEventListener('click', () => openExpCatDialog(EXPENSE));
+INCOME.catSettings.addEventListener('click', () => openExpCatDialog(INCOME));
 document.getElementById('exp-cat-cancel').addEventListener('click', () => expCatDialog.close());
 document.getElementById('exp-cat-ok').addEventListener('click', saveExpenseCategories);
 
@@ -1665,7 +1789,7 @@ async function saveMembers() {
   }
   memDialog.close();
   try {
-    await loadTransactions();
+    await loadItems(mode);
     statusEl.textContent = '';
   } catch (e) {
     statusEl.textContent = '読み込みに失敗しました: ' + e.message;
@@ -1705,7 +1829,7 @@ function parseImport(text) {
       if (date === null) { date = ''; bad('日付を解釈できません: ' + col(0)); }
     }
     const category = col(3);
-    if (category !== '' && !expenseCategories.some((x) => x.name === category)) bad('未定義の分類です: ' + category);
+    if (category !== '' && !EXPENSE.categories.some((x) => x.name === category)) bad('未定義の分類です: ' + category);
     const intOf = (s) => {
       const v = s.replace(/[\u00A5\uFFE5\\,\uFF0C\s]/g, '');
       return /^-?\d+$/.test(v) ? Number(v) : null;
@@ -1765,12 +1889,7 @@ async function runImport() {
     if (!res.ok) throw new Error(await res.text());
     const created = await res.json();
     for (const t of created) {
-      if (t.taxRate === undefined) t.taxRate = 0;
-      if (t.category === undefined) t.category = '';
-      if (t.accountMonth === undefined) t.accountMonth = '';
-      if (!t.payer) t.payer = [];
-      if (!t.burden) t.burden = defaultBurden();
-      transactions.push(t);
+      transactions.push(EXPENSE.normalize(t));
       for (const k of suggestKeys) addSuggestion(k, t[k]);
     }
   } catch (e) {
@@ -1791,14 +1910,17 @@ document.getElementById('import-open').addEventListener('click', () => {
 document.getElementById('import-cancel').addEventListener('click', () => importDialog.close());
 document.getElementById('import-ok').addEventListener('click', runImport);
 
-// 分類インポート
+// 分類インポート。開いたときに表示中のリストの分類(支出の分類・収入の分類)に追加する
 const expCatImportDialog = document.getElementById('exp-cat-import-dialog');
+const expCatImportTitle = document.getElementById('exp-cat-import-title');
 const expCatImportText = document.getElementById('exp-cat-import-text');
 const expCatImportError = document.getElementById('exp-cat-import-error');
+let catImportTarget = EXPENSE;
 
 async function runExpCatImport() {
+  const m = catImportTarget;
   expCatImportError.textContent = '';
-  const seen = new Set(expenseCategories.map((c) => c.name));
+  const seen = new Set(m.categories.map((c) => c.name));
   const added = [];
   for (const line of expCatImportText.value.split('\n')) {
     const name = line.trim();
@@ -1810,15 +1932,15 @@ async function runExpCatImport() {
     expCatImportError.textContent = '追加する分類がありません';
     return;
   }
-  const body = expenseCategories.map((c) => ({ id: c.id, name: c.name, description: c.description })).concat(added);
+  const body = m.categories.map((c) => ({ id: c.id, name: c.name, description: c.description })).concat(added);
   try {
-    const res = await fetch('/api/expense-categories', {
+    const res = await fetch(m.catApi, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(await res.text());
-    expenseCategories = await res.json();
+    m.categories = await res.json();
     updateCatColWidth();
   } catch (e) {
     expCatImportError.textContent = 'インポートに失敗しました: ' + e.message;
@@ -1826,7 +1948,7 @@ async function runExpCatImport() {
   }
   expCatImportDialog.close();
   try {
-    await loadTransactions();
+    await loadItems(m);
     statusEl.textContent = '';
   } catch (e) {
     statusEl.textContent = '読み込みに失敗しました: ' + e.message;
@@ -1834,6 +1956,8 @@ async function runExpCatImport() {
 }
 
 document.getElementById('exp-cat-import-open').addEventListener('click', () => {
+  catImportTarget = mode;
+  expCatImportTitle.textContent = mode.catTitle + 'のインポート';
   expCatImportText.value = '';
   expCatImportError.textContent = '';
   expCatImportDialog.showModal();
@@ -2189,12 +2313,7 @@ async function runReceiptImport() {
     if (!res.ok) throw new Error(await res.text());
     const created = await res.json();
     for (const t of created) {
-      if (t.taxRate === undefined) t.taxRate = 0;
-      if (t.category === undefined) t.category = '';
-      if (t.accountMonth === undefined) t.accountMonth = '';
-      if (!t.payer) t.payer = [];
-      if (!t.burden) t.burden = defaultBurden();
-      transactions.push(t);
+      transactions.push(EXPENSE.normalize(t));
       for (const k of suggestKeys) addSuggestion(k, t[k]);
     }
   } catch (e) {

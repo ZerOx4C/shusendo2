@@ -17,13 +17,18 @@
     <button type="button" id="month-prev" class="hdr-btn ti ti-chevron-left" title="前月"></button>
     <input type="month" id="month-picker">
     <button type="button" id="month-next" class="hdr-btn ti ti-chevron-right" title="翌月"></button>
+    <div class="mode-switch" role="group" aria-label="表示するリスト">
+      <button type="button" id="mode-income" class="ti ti-pig-money" title="収入" aria-label="収入" aria-pressed="false"></button>
+      <button type="button" id="mode-expense" class="ti ti-shopping-cart selected" title="支出" aria-label="支出" aria-pressed="true"></button>
+    </div>
+    <span class="month-bar-spacer"></span>
     <button type="button" id="receipt-open" class="import-btn">レシート取り込み<span id="receipt-badge" hidden></span></button>
     <input type="file" id="receipt-file" accept="image/*,application/pdf" multiple hidden>
     <button type="button" id="exp-cat-import-open" class="import-btn">分類インポート</button>
     <button type="button" id="import-open" class="import-btn">取引インポート</button>
   </div>
   <div id="thead-wrap" class="thead-wrap">
-    <table>
+    <table id="thead-expense">
       <colgroup>
         <col class="col-grip"><col class="col-pin"><col class="col-date"><col><col><col class="col-cat"><col class="col-money"><col class="col-tax"><col class="col-count"><col class="col-money"><col class="col-member"><col class="col-member"><col><col class="col-del">
       </colgroup>
@@ -33,19 +38,36 @@
         </tr>
       </thead>
     </table>
+    <table id="thead-income" hidden>
+      <colgroup>
+        <col class="col-grip"><col class="col-pin"><col class="col-date"><col><col><col class="col-cat"><col class="col-money"><col class="col-member"><col class="col-member"><col><col class="col-del">
+      </colgroup>
+      <thead>
+        <tr>
+          <th class="th-grip"></th><th></th><th>日付</th><th>収入元</th><th>内容</th><th>分類 <button type="button" id="inc-cat-settings" class="hdr-btn ti ti-tool" title="分類の設定"></button></th><th class="num">金額</th><th class="weight">受領 <button type="button" id="mem-settings-3" class="hdr-btn ti ti-tool mem-settings" title="メンバーの設定"></button></th><th class="weight">帰属 <button type="button" id="mem-settings-4" class="hdr-btn ti ti-tool mem-settings" title="メンバーの設定"></button></th><th>備考</th><th></th>
+        </tr>
+      </thead>
+    </table>
   </div>
   <div id="scroller">
-    <table>
+    <table id="table-expense">
       <colgroup>
         <col class="col-grip"><col class="col-pin"><col class="col-date"><col><col><col class="col-cat"><col class="col-money"><col class="col-tax"><col class="col-count"><col class="col-money"><col class="col-member"><col class="col-member"><col><col class="col-del">
       </colgroup>
       <tbody id="rows">
       </tbody>
     </table>
+    <table id="table-income" hidden>
+      <colgroup>
+        <col class="col-grip"><col class="col-pin"><col class="col-date"><col><col><col class="col-cat"><col class="col-money"><col class="col-member"><col class="col-member"><col><col class="col-del">
+      </colgroup>
+      <tbody id="income-rows">
+      </tbody>
+    </table>
     <div class="footer"></div>
   </div>
   <dialog id="exp-cat-dialog">
-    <h2>分類の設定</h2>
+    <h2 id="exp-cat-title">分類の設定</h2>
     <ul id="exp-cat-list"></ul>
     <p id="exp-cat-error" class="dlg-error"></p>
     <div class="dlg-buttons">
@@ -86,7 +108,7 @@
     </div>
   </dialog>
   <dialog id="delete-dialog">
-    <h2>取引の削除</h2>
+    <h2 id="delete-title">取引の削除</h2>
     <p id="delete-message"></p>
     <div class="dlg-buttons">
       <button type="button" id="delete-cancel">キャンセル</button>
@@ -121,7 +143,7 @@
     </div>
   </dialog>
   <dialog id="exp-cat-import-dialog">
-    <h2>分類のインポート</h2>
+    <h2 id="exp-cat-import-title">分類のインポート</h2>
     <textarea id="exp-cat-import-text" spellcheck="false" placeholder="分類名を改行区切りで入力"></textarea>
     <p id="exp-cat-import-error" class="dlg-error"></p>
     <div class="dlg-buttons">
