@@ -102,41 +102,49 @@ func (e *InvalidTransactionError) Error() string {
 	return "取引が不正: " + e.Reason
 }
 
-// normalizeShares は立替・負担を検証し、省略(nil)を既定値にする。
-// 立替は省略・空の配列とも未設定(空の配列)、負担は省略なら家計のみ。
-// 重みが0以下、同じメンバーの重複、負のID、立替の家計、空の負担は InvalidTransactionError を返す。
-// メンバーが存在するかは確かめない(削除済みメンバーのIDが残った取引も保存し直せるように)。
-func normalizeShares(t *Transaction) error {
-	if t.Payer == nil {
-		t.Payer = []Share{}
+// normalizeShares は立替・負担(収入では受領・帰属)の組を検証し、省略(nil)を既定値にする。
+// 渡す側(立替・受領)は省略・空の配列とも未設定(空の配列)、按分する側(負担・帰属)は省略なら家計のみ。
+// 重みが0以下、同じメンバーの重複、負のID、渡す側の家計、按分する側が空なら、理由を返す(正しければ空文字)。
+// メンバーが存在するかは確かめない(削除済みメンバーのIDが残った行も保存し直せるように)。
+func normalizeShares(giver, split *[]Share, giverLabel, splitLabel string) string {
+	if *giver == nil {
+		*giver = []Share{}
 	}
-	if t.Burden == nil {
-		t.Burden = []Share{{MemberID: HouseholdID, Weight: 1}}
+	if *split == nil {
+		*split = []Share{{MemberID: HouseholdID, Weight: 1}}
 	}
-	if len(t.Burden) == 0 {
-		return &InvalidTransactionError{Reason: "負担が空"}
+	if len(*split) == 0 {
+		return splitLabel + "が空"
 	}
-	if err := checkShares("立替", t.Payer, false); err != nil {
-		return err
+	if r := checkShares(giverLabel, *giver, false); r != "" {
+		return r
 	}
-	return checkShares("負担", t.Burden, true)
+	return checkShares(splitLabel, *split, true)
 }
 
-func checkShares(label string, list []Share, allowHousehold bool) error {
+func checkShares(label string, list []Share, allowHousehold bool) string {
 	seen := map[int64]bool{}
 	for _, s := range list {
 		if s.MemberID < 0 || (!allowHousehold && s.MemberID == HouseholdID) {
-			return &InvalidTransactionError{Reason: fmt.Sprintf("%sのメンバーIDが不正: %d", label, s.MemberID)}
+			return fmt.Sprintf("%sのメンバーIDが不正: %d", label, s.MemberID)
 		}
 		if s.Weight <= 0 {
-			return &InvalidTransactionError{Reason: fmt.Sprintf("%sの重みが0以下: %d", label, s.Weight)}
+			return fmt.Sprintf("%sの重みが0以下: %d", label, s.Weight)
 		}
 		if seen[s.MemberID] {
-			return &InvalidTransactionError{Reason: fmt.Sprintf("%sのメンバーが重複している: %d", label, s.MemberID)}
+			return fmt.Sprintf("%sのメンバーが重複している: %d", label, s.MemberID)
 		}
 		seen[s.MemberID] = true
 	}
-	return nil
+	return ""
+}
+
+// checkAccountMonth は計上月が空か "YYYY-MM" かを確かめ、不正なら理由を返す(正しければ空文字)。
+func checkAccountMonth(m string) string {
+	if m != "" && !accountMonthPattern.MatchString(m) {
+		return "計上月の形式が不正: " + m
+	}
+	return ""
 }
 
 // accountMonthPattern は計上月の形式(YYYY-MM)。
@@ -145,22 +153,47 @@ var accountMonthPattern = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
 // ValidateTransaction は t の計上月と立替・負担を検証し、省略された値を既定値で埋める。
 // 計上月は空か "YYYY-MM" でなければ InvalidTransactionError を返す。
 func ValidateTransaction(t *Transaction) error {
-	if t.AccountMonth != "" && !accountMonthPattern.MatchString(t.AccountMonth) {
-		return &InvalidTransactionError{Reason: "計上月の形式が不正: " + t.AccountMonth}
+	if r := checkAccountMonth(t.AccountMonth); r != "" {
+		return &InvalidTransactionError{Reason: r}
 	}
-	return normalizeShares(t)
+	if r := normalizeShares(&t.Payer, &t.Burden, "立替", "負担"); r != "" {
+		return &InvalidTransactionError{Reason: r}
+	}
+	return nil
 }
 
 func marshalShares(t Transaction) (payer, burden string, err error) {
-	p, err := json.Marshal(t.Payer)
+	return marshalSharePair(t.Payer, t.Burden)
+}
+
+// marshalSharePair は立替・負担(受領・帰属)の組をDBに保存するJSON文字列にする。
+func marshalSharePair(giver, split []Share) (string, string, error) {
+	g, err := json.Marshal(giver)
 	if err != nil {
 		return "", "", err
 	}
-	b, err := json.Marshal(t.Burden)
+	sp, err := json.Marshal(split)
 	if err != nil {
 		return "", "", err
 	}
-	return string(p), string(b), nil
+	return string(g), string(sp), nil
+}
+
+// unmarshalSharePair はDBのJSON文字列を立替・負担(受領・帰属)の組に戻す。null は空の配列にする。
+func unmarshalSharePair(giverJSON, splitJSON string) (giver, split []Share, err error) {
+	if err := json.Unmarshal([]byte(giverJSON), &giver); err != nil {
+		return nil, nil, err
+	}
+	if err := json.Unmarshal([]byte(splitJSON), &split); err != nil {
+		return nil, nil, err
+	}
+	if giver == nil {
+		giver = []Share{}
+	}
+	if split == nil {
+		split = []Share{}
+	}
+	return giver, split, nil
 }
 
 // Open はデータフォルダ内のDBファイルを開き(無ければ作る)、テーブルを用意する。
@@ -181,7 +214,7 @@ func Open(dataDir string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("テーブルの名前を変えられない: %w", err)
 	}
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + ";" + incomeSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("テーブルを作れない: %w", err)
 	}
@@ -448,6 +481,11 @@ func (e *InvalidOrderError) Error() string {
 // ids の取引が今持っている並び順の値を小さい順に ids の順で配り直すので、ids に無い取引の位置は変わらない。
 // IDの重複や存在しないIDは InvalidOrderError を返し、何も変えない。全体を1つのDBトランザクションで行う。
 func ReorderTransactions(db *sql.DB, ids []int64) error {
+	return reorderRows(db, "transactions", ids)
+}
+
+// reorderRows は table の行を ids の順に並べ替える(ReorderTransactions と同じ規則)。
+func reorderRows(db *sql.DB, table string, ids []int64) error {
 	seen := map[int64]bool{}
 	for _, id := range ids {
 		if seen[id] {
@@ -462,7 +500,7 @@ func ReorderTransactions(db *sql.DB, ids []int64) error {
 	defer tx.Rollback()
 	orders := make([]int64, len(ids))
 	for i, id := range ids {
-		err := tx.QueryRow(`SELECT sort_order FROM transactions WHERE id = ?`, id).Scan(&orders[i])
+		err := tx.QueryRow(`SELECT sort_order FROM `+table+` WHERE id = ?`, id).Scan(&orders[i])
 		if errors.Is(err, sql.ErrNoRows) {
 			return &InvalidOrderError{Reason: fmt.Sprintf("存在しないID: %d", id)}
 		}
@@ -472,7 +510,7 @@ func ReorderTransactions(db *sql.DB, ids []int64) error {
 	}
 	slices.Sort(orders)
 	for i, id := range ids {
-		if _, err := tx.Exec(`UPDATE transactions SET sort_order = ? WHERE id = ?`, orders[i], id); err != nil {
+		if _, err := tx.Exec(`UPDATE `+table+` SET sort_order = ? WHERE id = ?`, orders[i], id); err != nil {
 			return err
 		}
 	}
@@ -540,6 +578,17 @@ func ListExpenseCategories(db *sql.DB) ([]ExpenseCategory, error) {
 // 名前を変えた分類は、旧名を使っている取引の分類を新しい名前に置き換える。
 // 削除した分類を使っている取引はそのままにする。全体を1つのDBトランザクションで行う。
 func ReplaceExpenseCategories(db *sql.DB, list []ExpenseCategory) ([]ExpenseCategory, error) {
+	invalid := func(reason string) error { return &InvalidExpenseCategoriesError{Reason: reason} }
+	if err := replaceCategories(db, "expense_categories", "transactions", list, invalid); err != nil {
+		return nil, err
+	}
+	return ListExpenseCategories(db)
+}
+
+// replaceCategories は分類のテーブル table の一覧全体を list で置き換え、
+// 名前を変えた分類は、それを使っている usedBy の行の category 列を新しい名前に置き換える。
+// 規則は ReplaceExpenseCategories と同じ。不正な内容は invalid で作ったエラーを返す。
+func replaceCategories(db *sql.DB, table, usedBy string, list []ExpenseCategory, invalid func(string) error) error {
 	names := map[string]bool{}
 	ids := map[int64]bool{}
 	for i := range list {
@@ -547,18 +596,18 @@ func ReplaceExpenseCategories(db *sql.DB, list []ExpenseCategory) ([]ExpenseCate
 		list[i].Icon = strings.TrimSpace(list[i].Icon)
 		c := list[i]
 		if !iconNameRe.MatchString(c.Icon) {
-			return nil, &InvalidExpenseCategoriesError{Reason: "アイコン名が不正: " + c.Icon}
+			return invalid("アイコン名が不正: " + c.Icon)
 		}
 		if c.Name == "" {
-			return nil, &InvalidExpenseCategoriesError{Reason: "名前が空の分類がある"}
+			return invalid("名前が空の分類がある")
 		}
 		if names[c.Name] {
-			return nil, &InvalidExpenseCategoriesError{Reason: "名前が重複している: " + c.Name}
+			return invalid("名前が重複している: " + c.Name)
 		}
 		names[c.Name] = true
 		if c.ID != 0 {
 			if ids[c.ID] {
-				return nil, &InvalidExpenseCategoriesError{Reason: fmt.Sprintf("IDが重複している: %d", c.ID)}
+				return invalid(fmt.Sprintf("IDが重複している: %d", c.ID))
 			}
 			ids[c.ID] = true
 		}
@@ -566,27 +615,27 @@ func ReplaceExpenseCategories(db *sql.DB, list []ExpenseCategory) ([]ExpenseCate
 
 	tx, err := db.Begin()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer tx.Rollback()
 
 	oldNames := map[int64]string{}
-	rows, err := tx.Query(`SELECT id, name FROM expense_categories`)
+	rows, err := tx.Query(`SELECT id, name FROM ` + table)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for rows.Next() {
 		var id int64
 		var name string
 		if err := rows.Scan(&id, &name); err != nil {
 			rows.Close()
-			return nil, err
+			return err
 		}
 		oldNames[id] = name
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return err
 	}
 
 	// 旧名→新名。入れ替え(A→B、B→A)でも崩れないよう1つのUPDATEでまとめて置き換える。
@@ -599,7 +648,7 @@ func ReplaceExpenseCategories(db *sql.DB, list []ExpenseCategory) ([]ExpenseCate
 		}
 		old, ok := oldNames[c.ID]
 		if !ok {
-			return nil, &InvalidExpenseCategoriesError{Reason: fmt.Sprintf("存在しないID: %d", c.ID)}
+			return invalid(fmt.Sprintf("存在しないID: %d", c.ID))
 		}
 		if old != c.Name {
 			cases = append(cases, "WHEN ? THEN ?")
@@ -608,31 +657,28 @@ func ReplaceExpenseCategories(db *sql.DB, list []ExpenseCategory) ([]ExpenseCate
 		}
 	}
 	if len(cases) > 0 {
-		q := `UPDATE transactions SET category = CASE category ` + strings.Join(cases, " ") +
+		q := `UPDATE ` + usedBy + ` SET category = CASE category ` + strings.Join(cases, " ") +
 			` END WHERE category IN (?` + strings.Repeat(", ?", len(olds)-1) + `)`
 		if _, err := tx.Exec(q, append(args, olds...)...); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
 	// 名前の一意制約に入れ替えで引っかからないよう、全部消してから入れ直す。
-	if _, err := tx.Exec(`DELETE FROM expense_categories`); err != nil {
-		return nil, err
+	if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
+		return err
 	}
 	for i, c := range list {
 		var id any
 		if c.ID != 0 {
 			id = c.ID
 		}
-		if _, err := tx.Exec(`INSERT INTO expense_categories (id, name, description, sort_order, icon) VALUES (?, ?, ?, ?, ?)`,
+		if _, err := tx.Exec(`INSERT INTO `+table+` (id, name, description, sort_order, icon) VALUES (?, ?, ?, ?, ?)`,
 			id, c.Name, c.Description, i, c.Icon); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return ListExpenseCategories(db)
+	return tx.Commit()
 }
 
 // ErrPinNotFound は指定したIDのピン留めが無いことを表す。

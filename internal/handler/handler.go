@@ -45,6 +45,16 @@ func New(db *sql.DB, rq *receipt.Queue) (http.Handler, error) {
 	mux.HandleFunc("GET /api/pins", a.listPins)
 	mux.HandleFunc("POST /api/pins", a.addPin)
 	mux.HandleFunc("DELETE /api/pins/{id}", a.deletePin)
+	mux.HandleFunc("GET /api/incomes", a.listIncomes)
+	mux.HandleFunc("POST /api/incomes", a.addIncome)
+	mux.HandleFunc("PUT /api/incomes/order", a.reorderIncomes)
+	mux.HandleFunc("PUT /api/incomes/{id}", a.updateIncome)
+	mux.HandleFunc("DELETE /api/incomes/{id}", a.deleteIncome)
+	mux.HandleFunc("GET /api/income-categories", a.listIncomeCategories)
+	mux.HandleFunc("PUT /api/income-categories", a.replaceIncomeCategories)
+	mux.HandleFunc("GET /api/income-pins", a.listIncomePins)
+	mux.HandleFunc("POST /api/income-pins", a.addIncomePin)
+	mux.HandleFunc("DELETE /api/income-pins/{id}", a.deleteIncomePin)
 	mux.HandleFunc("GET /api/receipts", a.withReceipts(a.listReceipts))
 	mux.HandleFunc("POST /api/receipts", a.withReceipts(a.addReceipts))
 	mux.HandleFunc("GET /api/receipts/{id}/image", a.withReceipts(a.getReceiptImage))
@@ -256,6 +266,187 @@ func (a *api) deletePin(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := store.DeletePin(a.db, id); err != nil {
 		if errors.Is(err, store.ErrPinNotFound) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) listIncomes(w http.ResponseWriter, r *http.Request) {
+	list, err := store.ListIncomes(a.db)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// addIncome は収入を追加する。本文が空なら空の行を追加する。
+func (a *api) addIncome(w http.ResponseWriter, r *http.Request) {
+	var in store.Income
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := store.ValidateIncome(&in); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	in, err := store.AddIncome(a.db, in)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, in)
+}
+
+// updateIncome は収入の全項目を本文の内容で置き換える。
+func (a *api) updateIncome(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "IDが不正", http.StatusBadRequest)
+		return
+	}
+	var in store.Income
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	in.ID = id
+	if err := store.ValidateIncome(&in); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := store.UpdateIncome(a.db, in); err != nil {
+		if errors.Is(err, store.ErrIncomeNotFound) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, in)
+}
+
+// reorderIncomes は本文の収入IDの配列の順に、その収入たちを並べ替える。
+// 送っていない収入の位置は変わらない。不正な入力は何も変えず 400 にする。
+func (a *api) reorderIncomes(w http.ResponseWriter, r *http.Request) {
+	var ids []int64
+	if err := json.NewDecoder(r.Body).Decode(&ids); err != nil {
+		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if ids == nil {
+		http.Error(w, "収入IDの配列が無い", http.StatusBadRequest)
+		return
+	}
+	if err := store.ReorderIncomes(a.db, ids); err != nil {
+		var invalid *store.InvalidOrderError
+		if errors.As(err, &invalid) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteIncome は収入を削除する。
+func (a *api) deleteIncome(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "IDが不正", http.StatusBadRequest)
+		return
+	}
+	if err := store.DeleteIncome(a.db, id); err != nil {
+		if errors.Is(err, store.ErrIncomeNotFound) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) listIncomeCategories(w http.ResponseWriter, r *http.Request) {
+	list, err := store.ListIncomeCategories(a.db)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// replaceIncomeCategories は収入の分類の一覧全体を本文の配列で置き換え、置き換え後の一覧を返す。
+func (a *api) replaceIncomeCategories(w http.ResponseWriter, r *http.Request) {
+	var list []store.IncomeCategory
+	if err := json.NewDecoder(r.Body).Decode(&list); err != nil {
+		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if list == nil {
+		http.Error(w, "分類の配列が無い", http.StatusBadRequest)
+		return
+	}
+	list, err := store.ReplaceIncomeCategories(a.db, list)
+	if err != nil {
+		var invalid *store.InvalidIncomeCategoriesError
+		if errors.As(err, &invalid) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (a *api) listIncomePins(w http.ResponseWriter, r *http.Request) {
+	list, err := store.ListIncomePins(a.db)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// addIncomePin は収入の組をピン留めする。新規なら 201、同じ組が既にあれば 200 でそれを返す。
+func (a *api) addIncomePin(w http.ResponseWriter, r *http.Request) {
+	var p store.IncomePin
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		http.Error(w, "JSONが不正: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	p, created, err := store.AddIncomePin(a.db, p)
+	if err != nil {
+		if errors.Is(err, store.ErrEmptyIncomePin) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, p)
+}
+
+// deleteIncomePin は収入のピン留めを解除する。
+func (a *api) deleteIncomePin(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "IDが不正", http.StatusBadRequest)
+		return
+	}
+	if err := store.DeleteIncomePin(a.db, id); err != nil {
+		if errors.Is(err, store.ErrIncomePinNotFound) {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}

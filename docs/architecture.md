@@ -6,7 +6,7 @@
 |---|---|
 | `cmd/server/main.go` | エントリポイント。設定読み込み、DBを開く、HTTPサーバー起動 |
 | `internal/config/` | 環境変数からの設定読み込み |
-| `internal/store/` | SQLiteを開く処理、テーブル作成、取引の取得・追加・更新、支出の分類(`ExpenseCategory`)・メンバーの取得・置き換え、メンバーのアイコンの保存・取得、ピン留めの取得・追加・削除 |
+| `internal/store/` | SQLiteを開く処理、テーブル作成、取引の取得・追加・更新、支出の分類(`ExpenseCategory`)・メンバーの取得・置き換え、メンバーのアイコンの保存・取得、ピン留めの取得・追加・削除。収入・収入の分類・収入のピン留めは `income.go`(立替・負担の検証、並べ替え、分類の置き換えは取引と共通の関数を使う) |
 | `internal/receipt/` | レシートの読み取り。画像の向き直しと縮小、PDFのページの画像化(go-pdfiumのWebAssembly版)、取り込んだレシートをメモリに持って1枚ずつ読み取るキュー、Ollamaの `/api/chat` の呼び出し(`receipt.go`)、書き写した行からの明細の組み立て(`parse.go`) |
 | `internal/handler/` | ルーティング、静的ファイル配信、JSON API |
 | `web/embed.go` | `web/static` をバイナリに埋め込む |
@@ -33,6 +33,16 @@
 | `GET /api/pins` | ピン留めした組の一覧をIDの昇順の配列で返す |
 | `POST /api/pins` | 本文の組をピン留めし、新規なら `201`、同じ組が既にあれば `200` でその組を返す。各項目は前後の空白を除いて保存する。すべて空や不正なJSONは `400` |
 | `DELETE /api/pins/{id}` | ピン留めを解除し、本文なしの `204` を返す。IDが不正なら `400`、無いIDは `404` |
+| `GET /api/incomes` | 収入の一覧を手動の並び順(`sort_order` の昇順、同じ値ならIDの昇順)の配列で返す |
+| `POST /api/incomes` | 収入を追加し、採番済みの収入を `201` で返す。本文が空なら空の行を追加する。並びは末尾 |
+| `PUT /api/incomes/order` | 本文の収入IDの配列の順に、その収入たちを並べ替え、`204` を返す。規則は `PUT /api/transactions/order` と同じ |
+| `PUT /api/incomes/{id}` | 収入の全項目を本文の内容で置き換え、更新後の収入を返す。並び順は変えない。無いIDは `404` |
+| `DELETE /api/incomes/{id}` | 収入を削除し、`204` を返す。IDが不正なら `400`、無いIDは `404` |
+| `GET /api/income-categories` | 収入の分類の一覧を表示順の配列で返す |
+| `PUT /api/income-categories` | 本文の収入の分類の配列で一覧全体を置き換え、置き換え後の一覧を返す(下記) |
+| `GET /api/income-pins` | 収入のピン留めした組の一覧をIDの昇順の配列で返す |
+| `POST /api/income-pins` | 本文の組をピン留めする。規則は `POST /api/pins` と同じ |
+| `DELETE /api/income-pins/{id}` | 収入のピン留めを解除し、`204` を返す。IDが不正なら `400`、無いIDは `404` |
 | `GET /api/receipts` | 取り込み中のレシートの一覧を、取り込んだ順に返す(下記) |
 | `POST /api/receipts` | 本文のファイルそのもの(PNG/JPEG/WebPの画像、またはPDF、20MiBまで)を取り込む。読み取りを待たずに `202` と追加したレシートの配列を返す |
 | `GET /api/receipts/{id}/image` | レシートの画像(縮小後のJPEG)を返す |
@@ -59,6 +69,10 @@
 - 名前は前後の空白を除いて保存する。名前が空、名前の重複、`id` の重複、存在しない `id`、配列でない本文(`null` を含む)は `400` で、何も変えない。
 
 ピン留めのJSONは `{"id":1,"payee":"大家","purpose":"家賃","category":"住居"}` の形。ピン留めの対象は行ではなく「取引先、用途、分類」の組。
+
+収入のJSONは `{"id":1,"date":"2026-12-25","source":"会社","content":"給与","category":"給与","amount":300000,"receiver":[],"attribution":[{"memberId":0,"weight":1}],"note":"","accountMonth":"2026-12"}` の形。`source` は収入元、`content` は内容、`category` は収入の分類の名前、`amount` は金額(円、整数)。`receiver`(受領)は取引の `payer`(立替)、`attribution`(帰属)は `burden`(負担)と同じ形・既定値・検証で、`date`・`accountMonth` も取引と同じ。不正な値は `400` で何も変えない。まとめて追加するAPIは無い。
+
+収入の分類のJSONと `PUT /api/income-categories` の規則は支出の分類と同じ。名前を変えた分類は、旧名を使っている収入の `category` を新しい名前に置き換える(取引は変えない)。収入のピン留めのJSONは `{"id":1,"source":"会社","content":"給与","category":"給与"}` の形で、対象は「収入元、内容、分類」の組。
 
 取り込み中のレシートのJSONは `{"id":1,"status":"done","receipt":{"date":"2026-12-20","payee":"店名","items":[{"purpose":"牛乳","unitPrice":198,"quantity":1}],"total":198}}` の形。
 
@@ -125,6 +139,37 @@
 | `payee` | TEXT NOT NULL DEFAULT '' | 取引先 |
 | `purpose` | TEXT NOT NULL DEFAULT '' | 用途 |
 | `category` | TEXT NOT NULL DEFAULT '' | 分類の名前(分類の名前変更・削除には追従しない) |
+
+### incomes(収入)
+
+| 列 | 型 | 内容 |
+|---|---|---|
+| `id` | INTEGER PRIMARY KEY AUTOINCREMENT | ID |
+| `date` | TEXT NOT NULL DEFAULT '' | 日付(`YYYY-MM-DD`) |
+| `source` | TEXT NOT NULL DEFAULT '' | 収入元 |
+| `content` | TEXT NOT NULL DEFAULT '' | 内容 |
+| `category` | TEXT NOT NULL DEFAULT '' | 分類の名前(`income_categories.name` の値を文字列で持つ) |
+| `amount` | INTEGER NOT NULL DEFAULT 0 | 金額(円) |
+| `receiver` | TEXT NOT NULL DEFAULT '[]' | 受領(収入のJSONの `receiver` と同じ形のJSON文字列) |
+| `attribution` | TEXT NOT NULL DEFAULT '[{"memberId":0,"weight":1}]' | 帰属(収入のJSONの `attribution` と同じ形のJSON文字列。既定は家計のみ) |
+| `note` | TEXT NOT NULL DEFAULT '' | 備考 |
+| `account_month` | TEXT NOT NULL DEFAULT '' | 計上月(`YYYY-MM`。未設定は空) |
+| `sort_order` | INTEGER NOT NULL DEFAULT 0 | 手動の並び順(昇順)。追加時は既存の最大値+1、`PUT /api/incomes/order` で変える |
+
+### income_categories(収入の分類)
+
+列は expense_categories と同じ(`id`、`name`、`description`、`sort_order`、`icon`)。
+
+### income_pins(収入のピン留め)
+
+`(source, content, category)` の組で一意(`UNIQUE`)。
+
+| 列 | 型 | 内容 |
+|---|---|---|
+| `id` | INTEGER PRIMARY KEY AUTOINCREMENT | ID |
+| `source` | TEXT NOT NULL DEFAULT '' | 収入元 |
+| `content` | TEXT NOT NULL DEFAULT '' | 内容 |
+| `category` | TEXT NOT NULL DEFAULT '' | 収入の分類の名前(分類の名前変更・削除には追従しない) |
 
 ## 4. 画面
 
