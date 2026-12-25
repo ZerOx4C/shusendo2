@@ -22,12 +22,14 @@ input, textarea, select, [contenteditable], [contenteditable] * {
 }
 .top {
   display: flex;
-  align-items: baseline;
-  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
   padding: 0.5rem 1rem;
   border-bottom: 1px solid #ccc;
 }
 .top h1 {
+  flex: 1 1 8rem;
   margin: 0;
   font-size: 1.2rem;
   line-height: 0;
@@ -36,6 +38,8 @@ input, textarea, select, [contenteditable], [contenteditable] * {
   height: 1.5rem;
 }
 #status {
+  flex: 1 1 8rem;
+  text-align: right;
   color: #b00;
   font-size: 0.9rem;
 }
@@ -58,7 +62,7 @@ input, textarea, select, [contenteditable], [contenteditable] * {
 /* 収入/支出の切り替え。2つのボタンを連結し、選んでいる方を薄い青で示す */
 .mode-switch {
   display: inline-flex;
-  margin-right: 0.5rem;
+  flex: none;
   border: 1px solid #999;
   border-radius: 8px;
   background: #fff;
@@ -94,9 +98,21 @@ input, textarea, select, [contenteditable], [contenteditable] * {
 .mode-switch button:focus-visible {
   outline-offset: -3px;
 }
-/* 右端のボタン群を右へ寄せる */
-.month-bar-spacer {
-  flex: 1;
+/* 表示月選択UIを中央に、インポート系ボタンを右端に置く */
+.month-bar-left,
+.month-bar-right {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.month-bar-right {
+  justify-content: flex-end;
+}
+.month-picker-group {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
 }
 .month-bar .import-btn[hidden] {
   display: none;
