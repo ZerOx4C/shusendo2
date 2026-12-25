@@ -12,7 +12,7 @@
   <header class="top">
     <h1><img src="logo.svg" alt="shusendo2"></h1>
     <div class="mode-switch" role="group" aria-label="表示切替">
-      <button type="button" class="ti ti-table" title="月次表" aria-label="月次表" disabled></button>
+      <button type="button" id="mode-monthly" class="ti ti-table" title="月次表" aria-label="月次表" aria-pressed="false"></button>
       <button type="button" class="ti ti-chart-bar" title="グラフ" aria-label="グラフ" disabled></button>
       <button type="button" class="ti ti-scale" title="当月サマリ" aria-label="当月サマリ" disabled></button>
       <button type="button" id="mode-income" class="ti ti-pig-money" title="収入" aria-label="収入" aria-pressed="false"></button>
@@ -55,6 +55,12 @@
         </tr>
       </thead>
     </table>
+    <table id="thead-monthly" class="monthly" hidden>
+      <colgroup><col><col><col></colgroup>
+      <thead>
+        <tr><th>月</th><th class="num">総収入</th><th class="num">総支出</th></tr>
+      </thead>
+    </table>
   </div>
   <div id="scroller">
     <table id="table-expense">
@@ -69,6 +75,11 @@
         <col class="col-grip"><col class="col-pin"><col class="col-date"><col><col><col class="col-cat"><col class="col-money"><col class="col-member"><col class="col-member"><col><col class="col-del">
       </colgroup>
       <tbody id="income-rows">
+      </tbody>
+    </table>
+    <table id="table-monthly" class="monthly" hidden>
+      <colgroup><col><col><col></colgroup>
+      <tbody id="monthly-rows">
       </tbody>
     </table>
     <div class="footer"></div>

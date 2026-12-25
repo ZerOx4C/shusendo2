@@ -1196,27 +1196,88 @@ monthPicker.addEventListener('change', () => setMonth(monthPicker.value));
 document.getElementById('month-prev').addEventListener('click', () => shiftMonth(-1));
 document.getElementById('month-next').addEventListener('click', () => shiftMonth(1));
 
-// 収入/支出の切り替え。表示する表とボタンの見た目を変え、表示月はそのままで描き直す
-const modeButtons = { expense: document.getElementById('mode-expense'), income: document.getElementById('mode-income') };
-function setMode(m) {
-  if (m === mode) return;
+// 表示の切り替え。収入/支出のリストと月次表がある。
+// mode は最後に表示したリスト(収入/支出)のまま保ち、月次表は monthlyView で表す
+let monthlyView = false;
+const monthlyTables = [document.getElementById('thead-monthly'), document.getElementById('table-monthly')];
+const modeButtons = {
+  monthly: document.getElementById('mode-monthly'),
+  expense: document.getElementById('mode-expense'),
+  income: document.getElementById('mode-income'),
+};
+
+// 計上月ごとの総収入・総支出を、最も古い月から最も新しい月まで(間の月は0円で)並べる
+function monthlySummary() {
+  const sums = new Map();
+  const add = (month, key, v) => {
+    if (!month) return;
+    if (!sums.has(month)) sums.set(month, { income: 0, expense: 0 });
+    sums.get(month)[key] += v;
+  };
+  for (const t of transactions) add(t.accountMonth, 'expense', t.unitPrice * t.quantity);
+  for (const t of incomes) add(t.accountMonth, 'income', t.amount);
+  if (!sums.size) return [];
+  const keys = [...sums.keys()].sort();
+  const toIdx = (k) => { const [y, m] = k.split('-').map(Number); return y * 12 + m - 1; };
+  const rows = [];
+  for (let i = toIdx(keys[0]); i <= toIdx(keys[keys.length - 1]); i++) {
+    const k = String(Math.floor(i / 12)).padStart(4, '0') + '-' + String(i % 12 + 1).padStart(2, '0');
+    rows.push({ month: k, ...(sums.get(k) || { income: 0, expense: 0 }) });
+  }
+  return rows;
+}
+
+function renderMonthly() {
+  const tbody = document.getElementById('monthly-rows');
+  tbody.textContent = '';
+  for (const r of monthlySummary()) {
+    const tr = document.createElement('tr');
+    for (const [text, num] of [[r.month, false], [formatYen(r.income), true], [formatYen(r.expense), true]]) {
+      const td = document.createElement('td');
+      td.textContent = text;
+      if (num) td.className = 'num';
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+}
+
+// 表示する表とボタンの見た目を変える。表示月はそのまま保つ
+function showView(monthly, m) {
+  const oldTables = monthlyView ? monthlyTables : mode.tables;
   const old = mode;
+  monthlyView = monthly;
   mode = m;
-  for (const el of old.tables) el.hidden = true;
-  for (const el of m.tables) el.hidden = false;
-  old.rowsEl.textContent = '';
+  for (const el of oldTables) el.hidden = true;
+  if (old !== m) old.rowsEl.textContent = '';
+  for (const el of monthly ? monthlyTables : m.tables) el.hidden = false;
   for (const [name, b] of Object.entries(modeButtons)) {
-    const on = name === m.name;
+    const on = monthly ? name === 'monthly' : name === m.name;
     b.classList.toggle('selected', on);
     b.setAttribute('aria-pressed', String(on));
   }
+  // 表示月のUIとインポート系のボタンは月次表では隠す。
   // レシート取り込みと取引インポートは支出リストの表示中だけ出す
-  document.getElementById('receipt-open').hidden = m !== EXPENSE;
-  document.getElementById('import-open').hidden = m !== EXPENSE;
+  document.querySelector('.month-picker-group').hidden = monthly;
+  document.getElementById('receipt-open').hidden = monthly || m !== EXPENSE;
+  document.getElementById('import-open').hidden = monthly || m !== EXPENSE;
+  document.getElementById('exp-cat-import-open').hidden = monthly;
+  if (monthly) {
+    renderMonthly();
+    scroller.scrollTop = 0;
+    return;
+  }
   updateCatColWidth();
   renderRows();
   scrollToBottom();
 }
+function setMode(m) {
+  if (m === mode && !monthlyView) return;
+  showView(false, m);
+}
+modeButtons.monthly.addEventListener('click', () => {
+  if (!monthlyView) showView(true, mode);
+});
 modeButtons.expense.addEventListener('click', () => setMode(EXPENSE));
 modeButtons.income.addEventListener('click', () => setMode(INCOME));
 

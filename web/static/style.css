@@ -114,6 +114,9 @@ input, textarea, select, [contenteditable], [contenteditable] * {
   align-items: center;
   gap: 0.3rem;
 }
+.month-picker-group[hidden] {
+  display: none;
+}
 .month-bar .import-btn[hidden] {
   display: none;
 }
@@ -489,6 +492,19 @@ td.category {
   font-size: 0.9em;
 }
 th.num {
+  text-align: right;
+}
+/* 月次表(月・総収入・総支出の3列) */
+table.monthly {
+  min-width: 0;
+}
+table.monthly[hidden] {
+  display: none;
+}
+table.monthly td {
+  padding: 0.4rem 0.5rem;
+}
+table.monthly td.num {
   text-align: right;
 }
 /* 列の間に薄い縦罫線だけを引く(隣り合うセルの左側のみ。先頭列には付けない) */
