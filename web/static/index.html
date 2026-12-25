@@ -14,13 +14,16 @@
     <span id="status"></span>
   </header>
   <div class="month-bar">
-    <button type="button" id="month-prev" class="hdr-btn ti ti-chevron-left" title="前月"></button>
-    <input type="month" id="month-picker">
-    <button type="button" id="month-next" class="hdr-btn ti ti-chevron-right" title="翌月"></button>
-    <div class="mode-switch" role="group" aria-label="表示するリスト">
+    <div class="mode-switch" role="group" aria-label="表示切替">
+      <button type="button" class="ti ti-table" title="月次表" aria-label="月次表" disabled></button>
+      <button type="button" class="ti ti-chart-bar" title="グラフ" aria-label="グラフ" disabled></button>
+      <button type="button" class="ti ti-scale" title="当月サマリ" aria-label="当月サマリ" disabled></button>
       <button type="button" id="mode-income" class="ti ti-pig-money" title="収入" aria-label="収入" aria-pressed="false"></button>
       <button type="button" id="mode-expense" class="ti ti-shopping-cart selected" title="支出" aria-label="支出" aria-pressed="true"></button>
     </div>
+    <button type="button" id="month-prev" class="hdr-btn ti ti-chevron-left" title="前月"></button>
+    <input type="month" id="month-picker">
+    <button type="button" id="month-next" class="hdr-btn ti ti-chevron-right" title="翌月"></button>
     <span class="month-bar-spacer"></span>
     <button type="button" id="receipt-open" class="import-btn">レシート取り込み<span id="receipt-badge" hidden></span></button>
     <input type="file" id="receipt-file" accept="image/*,application/pdf" multiple hidden>

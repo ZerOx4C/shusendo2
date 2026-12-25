@@ -58,7 +58,7 @@ input, textarea, select, [contenteditable], [contenteditable] * {
 /* 収入/支出の切り替え。2つのボタンを連結し、選んでいる方を薄い青で示す */
 .mode-switch {
   display: inline-flex;
-  margin-left: 0.5rem;
+  margin-right: 0.5rem;
   border: 1px solid #999;
   border-radius: 8px;
   background: #fff;
@@ -90,6 +90,11 @@ input, textarea, select, [contenteditable], [contenteditable] * {
   background: #e7f0fa;
   color: #1a5fb4;
   cursor: default;
+}
+.mode-switch button:disabled {
+  background: #f5f5f5;
+  color: #bbb;
+  cursor: not-allowed;
 }
 .mode-switch button:focus-visible {
   outline-offset: -3px;
