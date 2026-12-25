@@ -66,6 +66,7 @@ input, textarea, select, [contenteditable], [contenteditable] * {
 }
 .mode-switch button {
   border: 0;
+  border-radius: 0;
   background: #fff;
   color: #555;
   cursor: pointer;
@@ -73,12 +74,6 @@ input, textarea, select, [contenteditable], [contenteditable] * {
   padding: 0.2rem 0;
   width: 2.6rem;
   text-align: center;
-}
-.mode-switch button:first-child {
-  border-radius: 7px 0 0 7px;
-}
-.mode-switch button:last-child {
-  border-radius: 0 7px 7px 0;
 }
 .mode-switch button + button {
   border-left: 1px solid #999;
