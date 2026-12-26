@@ -93,6 +93,10 @@ func (a *api) addTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := store.AddTransaction(a.db, t)
 	if err != nil {
+		if errors.Is(err, store.ErrMonthLocked) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		serverError(w, err)
 		return
 	}
@@ -100,7 +104,7 @@ func (a *api) addTransaction(w http.ResponseWriter, r *http.Request) {
 }
 
 // importTransactions は取引の配列をまとめて追加し、採番済みの取引を送った順で返す。
-// 1件でも不正なら何も追加せず 400 にする。
+// 1件でも不正なら何も追加せず 400、計上月がロック中の取引があれば何も追加せず 409 にする。
 func (a *api) importTransactions(w http.ResponseWriter, r *http.Request) {
 	var list []store.Transaction
 	if err := json.NewDecoder(r.Body).Decode(&list); err != nil {
@@ -113,6 +117,10 @@ func (a *api) importTransactions(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := store.AddTransactions(a.db, list)
 	if err != nil {
+		if errors.Is(err, store.ErrMonthLocked) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		var invalid *store.InvalidTransactionError
 		if errors.As(err, &invalid) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -144,6 +152,10 @@ func (a *api) updateTransaction(w http.ResponseWriter, r *http.Request) {
 	if err := store.UpdateTransaction(a.db, t); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, store.ErrMonthLocked) {
+			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 		serverError(w, err)
@@ -186,6 +198,10 @@ func (a *api) deleteTransaction(w http.ResponseWriter, r *http.Request) {
 	if err := store.DeleteTransaction(a.db, id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, store.ErrMonthLocked) {
+			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 		serverError(w, err)
@@ -299,6 +315,10 @@ func (a *api) addIncome(w http.ResponseWriter, r *http.Request) {
 	}
 	in, err := store.AddIncome(a.db, in)
 	if err != nil {
+		if errors.Is(err, store.ErrMonthLocked) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		serverError(w, err)
 		return
 	}
@@ -325,6 +345,10 @@ func (a *api) updateIncome(w http.ResponseWriter, r *http.Request) {
 	if err := store.UpdateIncome(a.db, in); err != nil {
 		if errors.Is(err, store.ErrIncomeNotFound) {
 			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, store.ErrMonthLocked) {
+			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 		serverError(w, err)
@@ -367,6 +391,10 @@ func (a *api) deleteIncome(w http.ResponseWriter, r *http.Request) {
 	if err := store.DeleteIncome(a.db, id); err != nil {
 		if errors.Is(err, store.ErrIncomeNotFound) {
 			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, store.ErrMonthLocked) {
+			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 		serverError(w, err)

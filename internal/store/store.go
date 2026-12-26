@@ -392,6 +392,7 @@ const nextSortOrder = `(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM transaction
 
 // AddTransaction は取引を追加し、採番したIDを入れて返す。t.ID は無視する。並びは末尾になる。
 // 計上月と立替・負担は ValidateTransaction と同じく検証し、省略なら既定値にする。
+// 計上月がロック中なら ErrMonthLocked を返し、何も追加しない。
 func AddTransaction(db *sql.DB, t Transaction) (Transaction, error) {
 	if err := ValidateTransaction(&t); err != nil {
 		return Transaction{}, err
@@ -400,7 +401,15 @@ func AddTransaction(db *sql.DB, t Transaction) (Transaction, error) {
 	if err != nil {
 		return Transaction{}, err
 	}
-	res, err := db.Exec(`INSERT INTO transactions (date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden, account_month, sort_order)
+	tx, err := db.Begin()
+	if err != nil {
+		return Transaction{}, err
+	}
+	defer tx.Rollback()
+	if err := checkUnlocked(tx, t.AccountMonth); err != nil {
+		return Transaction{}, err
+	}
+	res, err := tx.Exec(`INSERT INTO transactions (date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden, account_month, sort_order)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+nextSortOrder+`)`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category, payer, burden, t.AccountMonth)
 	if err != nil {
 		return Transaction{}, err
@@ -409,13 +418,16 @@ func AddTransaction(db *sql.DB, t Transaction) (Transaction, error) {
 	if err != nil {
 		return Transaction{}, err
 	}
+	if err := tx.Commit(); err != nil {
+		return Transaction{}, err
+	}
 	t.ID = id
 	return t, nil
 }
 
 // AddTransactions は取引をまとめて追加し、採番したIDを入れた取引を list と同じ順で返す。
 // 並びは末尾に list の順で置く。
-// 各要素は AddTransaction と同じく検証する。1件でも不正なら何も追加しない。
+// 各要素は AddTransaction と同じく検証する。1件でも不正か計上月がロック中なら何も追加しない。
 // 全体を1つのDBトランザクションで行う。
 func AddTransactions(db *sql.DB, list []Transaction) ([]Transaction, error) {
 	out := make([]Transaction, len(list))
@@ -438,6 +450,11 @@ func AddTransactions(db *sql.DB, list []Transaction) ([]Transaction, error) {
 	}
 	defer tx.Rollback()
 	for i := range out {
+		if err := checkUnlocked(tx, out[i].AccountMonth); err != nil {
+			return nil, err
+		}
+	}
+	for i := range out {
 		t := &out[i]
 		res, err := tx.Exec(`INSERT INTO transactions (date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden, account_month, sort_order)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+nextSortOrder+`)`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category, payers[i], burdens[i], t.AccountMonth)
@@ -456,6 +473,8 @@ func AddTransactions(db *sql.DB, list []Transaction) ([]Transaction, error) {
 
 // UpdateTransaction は t.ID の取引の全項目を t の内容で置き換える。並び順は変えない。
 // 計上月と立替・負担は ValidateTransaction と同じく検証し、省略なら既定値にする。
+// 変更前か変更後の計上月がロック中で、計上月か集計に効く項目(分類・単価・件数・立替・負担)が
+// 変わるなら ErrMonthLocked を返し、何も変えない。読み出しから書き込みまで1つのDBトランザクションで行う。
 func UpdateTransaction(db *sql.DB, t Transaction) error {
 	if err := ValidateTransaction(&t); err != nil {
 		return err
@@ -464,20 +483,49 @@ func UpdateTransaction(db *sql.DB, t Transaction) error {
 	if err != nil {
 		return err
 	}
-	res, err := db.Exec(`UPDATE transactions
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	old, err := getTransaction(tx, t.ID)
+	if err != nil {
+		return err
+	}
+	if old.AccountMonth != t.AccountMonth || old.Category != t.Category || old.UnitPrice != t.UnitPrice ||
+		old.Quantity != t.Quantity || !slices.Equal(old.Payer, t.Payer) || !slices.Equal(old.Burden, t.Burden) {
+		if err := checkUnlocked(tx, old.AccountMonth, t.AccountMonth); err != nil {
+			return err
+		}
+	}
+	res, err := tx.Exec(`UPDATE transactions
 		SET date = ?, payee = ?, purpose = ?, unit_price = ?, tax_rate = ?, quantity = ?, note = ?, category = ?, payer = ?, burden = ?, account_month = ?
 		WHERE id = ?`, t.Date, t.Payee, t.Purpose, t.UnitPrice, t.TaxRate, t.Quantity, t.Note, t.Category, payer, burden, t.AccountMonth, t.ID)
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
+	if err := requireAffected(res, ErrNotFound); err != nil {
 		return err
 	}
-	if n == 0 {
-		return ErrNotFound
+	return tx.Commit()
+}
+
+// getTransaction は id の取引を返す。無ければ ErrNotFound を返す。
+func getTransaction(db rowQuerier, id int64) (Transaction, error) {
+	var t Transaction
+	var payer, burden string
+	err := db.QueryRow(`SELECT id, date, payee, purpose, unit_price, tax_rate, quantity, note, category, payer, burden, account_month
+		FROM transactions WHERE id = ?`, id).Scan(&t.ID, &t.Date, &t.Payee, &t.Purpose, &t.UnitPrice, &t.TaxRate, &t.Quantity, &t.Note, &t.Category, &payer, &burden, &t.AccountMonth)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Transaction{}, ErrNotFound
 	}
-	return nil
+	if err != nil {
+		return Transaction{}, err
+	}
+	if t.Payer, t.Burden, err = unmarshalSharePair(payer, burden); err != nil {
+		return Transaction{}, fmt.Errorf("取引 %d の立替・負担を読めない: %w", t.ID, err)
+	}
+	return t, nil
 }
 
 // InvalidOrderError は並べ替えの指定が不正なことを表す。
@@ -530,19 +578,34 @@ func reorderRows(db *sql.DB, table string, ids []int64) error {
 }
 
 // DeleteTransaction は id の取引を削除する。無ければ ErrNotFound を返す。
+// 計上月がロック中なら ErrMonthLocked を返し、何も消さない。
 func DeleteTransaction(db *sql.DB, id int64) error {
-	res, err := db.Exec(`DELETE FROM transactions WHERE id = ?`, id)
+	return deleteUnlocked(db, "transactions", id, ErrNotFound)
+}
+
+// deleteUnlocked は table の id の行を、計上月がロック中でなければ削除する。
+// 無ければ notFound、ロック中なら ErrMonthLocked を返す。1つのDBトランザクションで行う。
+func deleteUnlocked(db *sql.DB, table string, id int64, notFound error) error {
+	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
+	defer tx.Rollback()
+	var month string
+	err = tx.QueryRow(`SELECT account_month FROM `+table+` WHERE id = ?`, id).Scan(&month)
+	if errors.Is(err, sql.ErrNoRows) {
+		return notFound
+	}
 	if err != nil {
 		return err
 	}
-	if n == 0 {
-		return ErrNotFound
+	if err := checkUnlocked(tx, month); err != nil {
+		return err
 	}
-	return nil
+	if _, err := tx.Exec(`DELETE FROM `+table+` WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ExpenseCategory は支出の分類1件。表示順は一覧の並び順で表す。

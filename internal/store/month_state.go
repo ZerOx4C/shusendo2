@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"regexp"
 )
 
@@ -42,8 +43,16 @@ func ListMonthStates(db *sql.DB) ([]MonthState, error) {
 	return list, rows.Err()
 }
 
+// ErrMonthLocked はロック中(未確定以外)の月の集計結果が変わる変更を拒否したことを表す。
+var ErrMonthLocked = errors.New("ロック中の月は変更できない")
+
+// rowQuerier は *sql.DB と *sql.Tx に共通する1行の読み出し。
+type rowQuerier interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
 // GetMonthState は月の状態を返す。行が無い月は open。
-func GetMonthState(db *sql.DB, month string) (string, error) {
+func GetMonthState(db rowQuerier, month string) (string, error) {
 	var state string
 	err := db.QueryRow(`SELECT state FROM month_states WHERE month = ?`, month).Scan(&state)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -73,8 +82,28 @@ func SetMonthState(db *sql.DB, month, state string) (MonthState, error) {
 	return MonthState{Month: month, State: state}, nil
 }
 
-// IsMonthLocked は月が未確定以外(編集を制限する状態)かを返す。
-func IsMonthLocked(db *sql.DB, month string) (bool, error) {
+// IsMonthLocked は月が未確定以外(編集を制限する状態)かを返す。空の月はロックの対象外。
+func IsMonthLocked(db rowQuerier, month string) (bool, error) {
+	if month == "" {
+		return false, nil
+	}
 	state, err := GetMonthState(db, month)
-	return state != MonthOpen, err
+	if err != nil {
+		return false, err
+	}
+	return state != MonthOpen, nil
+}
+
+// checkUnlocked は months にロック中の月があれば ErrMonthLocked を包んだエラーを返す。
+func checkUnlocked(db rowQuerier, months ...string) error {
+	for _, m := range months {
+		locked, err := IsMonthLocked(db, m)
+		if err != nil {
+			return err
+		}
+		if locked {
+			return fmt.Errorf("%w: %s", ErrMonthLocked, m)
+		}
+	}
+	return nil
 }

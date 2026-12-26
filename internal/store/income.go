@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -106,6 +107,7 @@ func ListIncomes(db *sql.DB) ([]Income, error) {
 
 // AddIncome は収入を追加し、採番したIDを入れて返す。in.ID は無視する。並びは末尾になる。
 // 計上月と受領・帰属は ValidateIncome と同じく検証し、省略なら既定値にする。
+// 計上月がロック中なら ErrMonthLocked を返し、何も追加しない。
 func AddIncome(db *sql.DB, in Income) (Income, error) {
 	if err := ValidateIncome(&in); err != nil {
 		return Income{}, err
@@ -114,20 +116,35 @@ func AddIncome(db *sql.DB, in Income) (Income, error) {
 	if err != nil {
 		return Income{}, err
 	}
-	res, err := db.Exec(`INSERT INTO incomes (date, source, content, category, amount, receiver, attribution, note, account_month, sort_order)
+	tx, err := db.Begin()
+	if err != nil {
+		return Income{}, err
+	}
+	defer tx.Rollback()
+	if err := checkUnlocked(tx, in.AccountMonth); err != nil {
+		return Income{}, err
+	}
+	res, err := tx.Exec(`INSERT INTO incomes (date, source, content, category, amount, receiver, attribution, note, account_month, sort_order)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM incomes))`,
 		in.Date, in.Source, in.Content, in.Category, in.Amount, receiver, attribution, in.Note, in.AccountMonth)
 	if err != nil {
 		return Income{}, err
 	}
-	if in.ID, err = res.LastInsertId(); err != nil {
+	id, err := res.LastInsertId()
+	if err != nil {
 		return Income{}, err
 	}
+	if err := tx.Commit(); err != nil {
+		return Income{}, err
+	}
+	in.ID = id
 	return in, nil
 }
 
 // UpdateIncome は in.ID の収入の全項目を in の内容で置き換える。並び順は変えない。
 // 計上月と受領・帰属は ValidateIncome と同じく検証する。無ければ ErrIncomeNotFound を返す。
+// 変更前か変更後の計上月がロック中で、計上月か集計に効く項目(分類・金額・受領・帰属)が
+// 変わるなら ErrMonthLocked を返し、何も変えない。読み出しから書き込みまで1つのDBトランザクションで行う。
 func UpdateIncome(db *sql.DB, in Income) error {
 	if err := ValidateIncome(&in); err != nil {
 		return err
@@ -136,13 +153,49 @@ func UpdateIncome(db *sql.DB, in Income) error {
 	if err != nil {
 		return err
 	}
-	res, err := db.Exec(`UPDATE incomes
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	old, err := getIncome(tx, in.ID)
+	if err != nil {
+		return err
+	}
+	if old.AccountMonth != in.AccountMonth || old.Category != in.Category || old.Amount != in.Amount ||
+		!slices.Equal(old.Receiver, in.Receiver) || !slices.Equal(old.Attribution, in.Attribution) {
+		if err := checkUnlocked(tx, old.AccountMonth, in.AccountMonth); err != nil {
+			return err
+		}
+	}
+	res, err := tx.Exec(`UPDATE incomes
 		SET date = ?, source = ?, content = ?, category = ?, amount = ?, receiver = ?, attribution = ?, note = ?, account_month = ?
 		WHERE id = ?`, in.Date, in.Source, in.Content, in.Category, in.Amount, receiver, attribution, in.Note, in.AccountMonth, in.ID)
 	if err != nil {
 		return err
 	}
-	return requireAffected(res, ErrIncomeNotFound)
+	if err := requireAffected(res, ErrIncomeNotFound); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// getIncome は id の収入を返す。無ければ ErrIncomeNotFound を返す。
+func getIncome(db rowQuerier, id int64) (Income, error) {
+	var in Income
+	var receiver, attribution string
+	err := db.QueryRow(`SELECT id, date, source, content, category, amount, receiver, attribution, note, account_month
+		FROM incomes WHERE id = ?`, id).Scan(&in.ID, &in.Date, &in.Source, &in.Content, &in.Category, &in.Amount, &receiver, &attribution, &in.Note, &in.AccountMonth)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Income{}, ErrIncomeNotFound
+	}
+	if err != nil {
+		return Income{}, err
+	}
+	if in.Receiver, in.Attribution, err = unmarshalSharePair(receiver, attribution); err != nil {
+		return Income{}, fmt.Errorf("収入 %d の受領・帰属を読めない: %w", in.ID, err)
+	}
+	return in, nil
 }
 
 // ReorderIncomes は ids の収入を ids の順に並べ替える。規則は ReorderTransactions と同じ。
@@ -151,12 +204,9 @@ func ReorderIncomes(db *sql.DB, ids []int64) error {
 }
 
 // DeleteIncome は id の収入を削除する。無ければ ErrIncomeNotFound を返す。
+// 計上月がロック中なら ErrMonthLocked を返し、何も消さない。
 func DeleteIncome(db *sql.DB, id int64) error {
-	res, err := db.Exec(`DELETE FROM incomes WHERE id = ?`, id)
-	if err != nil {
-		return err
-	}
-	return requireAffected(res, ErrIncomeNotFound)
+	return deleteUnlocked(db, "incomes", id, ErrIncomeNotFound)
 }
 
 // requireAffected は変わった行が無ければ notFound を返す。
