@@ -1396,3 +1396,18 @@ td.weight .cat-cell {
   color: #666;
   font-size: 1.1rem;
 }
+.state-cell[data-state="open"] {
+  background: #fff3b0;
+  border-color: #d4b100;
+}
+.state-cell[data-state="agreed"] {
+  background: #cfe4ff;
+  border-color: #3b82d6;
+}
+.state-cell[data-state="settled"] {
+  background: #cdeed3;
+  border-color: #3aa656;
+}
+.state-cell[data-state] .ti {
+  color: #333;
+}

@@ -1254,8 +1254,8 @@ function startRowDrag(e, row, grip) {
 // 月の状態の選択UI。分類と同じ形のポップアップメニュー
 const MONTH_STATES = [
   { value: 'open', label: '未確定', icon: 'ti-pencil' },
-  { value: 'agreed', label: '合意済み', icon: 'ti-circle-check' },
-  { value: 'settled', label: '精算済み', icon: 'ti-cash' },
+  { value: 'agreed', label: '合意済み', icon: 'ti-thumb-up' },
+  { value: 'settled', label: '精算済み', icon: 'ti-cash-check' },
 ];
 // 未確定以外の月の状態 { 'YYYY-MM': 'agreed' }
 let monthStates = {};
@@ -1286,6 +1286,7 @@ function renderMonthState() {
   stateIconEl.className = 'ti ' + s.icon;
   stateNameEl.textContent = s.label;
   stateCell.title = '月の状態: ' + s.label;
+  stateCell.dataset.state = s.value;
 }
 
 {
