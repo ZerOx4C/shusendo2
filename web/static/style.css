@@ -647,7 +647,7 @@ table.sum-table {
 .sum-row .sum-name .cat-icon {
   margin-right: 0.3rem;
 }
-/* 月次表(月・総収入・安定収入・臨時収入・総支出・固定費・変動費の7列) */
+/* 月次表(月・状態・総収入・安定収入・臨時収入・総支出・固定費・変動費の8列) */
 table.monthly {
   min-width: 0;
 }
@@ -656,6 +656,16 @@ table.monthly[hidden] {
 }
 table.monthly td {
   padding: 0.4rem 0.5rem;
+}
+table.monthly td.state {
+  white-space: nowrap;
+}
+/* 月次表の状態は表示だけ(分類のセルと違い、押せない) */
+.state-cell.state-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.1rem 0.5rem;
 }
 table.monthly td.num {
   text-align: right;

@@ -1451,11 +1451,26 @@ function renderMonthly() {
   tbody.textContent = '';
   for (const r of monthlySummary()) {
     const tr = document.createElement('tr');
-    const cells = [r.month, r.income, r.stableIncome, r.extraIncome, r.expense, r.fixedExpense, r.variableExpense];
+    const cells = [r.month, null, r.income, r.stableIncome, r.extraIncome, r.expense, r.fixedExpense, r.variableExpense];
     cells.forEach((v, i) => {
       const td = document.createElement('td');
-      td.textContent = i === 0 ? v : formatYen(v);
-      if (i > 0) td.className = 'num';
+      if (i === 1) {
+        // 月の状態(表示だけ。ボタンと同じアイコン・色)
+        const s = MONTH_STATES.find((x) => x.value === monthStateOf(r.month));
+        const badge = document.createElement('span');
+        badge.className = 'state-cell state-badge';
+        badge.dataset.state = s.value;
+        const ic = document.createElement('i');
+        ic.className = 'ti ' + s.icon;
+        const nm = document.createElement('span');
+        nm.textContent = s.label;
+        badge.append(ic, nm);
+        td.appendChild(badge);
+        td.className = 'state';
+      } else {
+        td.textContent = i === 0 ? v : formatYen(v);
+        if (i > 0) td.className = 'num';
+      }
       tr.appendChild(td);
     });
     tbody.appendChild(tr);
