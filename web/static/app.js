@@ -940,7 +940,7 @@ function renderRow(t, placeholder = false) {
     if (f.key === m.contentKey) {
       // 分類が空なら、同じ内容のほかの取引で最も多い分類を割り当てる(直後の save で保存される)
       input.addEventListener('change', () => {
-        if (t.category !== '') return;
+        if (locked || t.category !== '') return; // ロック中の月では分類を変えない
         const c = guessCategory(t, m);
         if (c === '') return;
         t.category = c;
