@@ -1251,6 +1251,7 @@ function renderMonthly() {
   }
 }
 
+// 表示する表とボタンの見た目を変える。表示月はそのまま保つ
 function showView(monthly, m) {
   const oldTables = monthlyView ? monthlyTables : mode.tables;
   const old = mode;
