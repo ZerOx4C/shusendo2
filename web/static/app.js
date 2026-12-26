@@ -262,7 +262,7 @@ function buildCategoryCell(td, t, onPick) {
   const render = () => {
     const icon = categoryIcon(t.category);
     iconEl.className = icon ? 'ti ti-' + icon + ' cat-icon' : 'cat-icon';
-    iconEl.hidden = icon === '';
+    iconEl.hidden = icon === '' && !mode.categories.some((c) => c.icon);
     nameEl.textContent = t.category;
     warn.hidden = t.category === '' || isValidCategory(t.category);
   };
@@ -1314,7 +1314,7 @@ function renderSummary() {
       for (const r of sec.rows) {
         const tr = el('tr', 'sum-row');
         const nameTd = el('td', 'sum-name');
-        if (r.icon) nameTd.appendChild(catIconEl(r.icon));
+        if (r.icon || sec.rows.some((x) => x.icon)) nameTd.appendChild(catIconEl(r.icon));
         nameTd.appendChild(document.createTextNode(r.name));
         tr.append(nameTd, el('td', 'sum-amt', formatYen(r.amount)));
         t.appendChild(tr);
@@ -1400,9 +1400,10 @@ function updateCatColWidth() {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   ctx.font = getComputedStyle(document.querySelector('table')).font;
   let nameW = 0;
+  const anyIcon = m.categories.some((c) => c.icon);
   for (const c of m.categories) {
     // アイコンは 1.1rem 幅で、名前との間を 0.3rem 空ける(.cat-cell の gap)
-    const iconW = c.icon ? 1.4 * rem : 0;
+    const iconW = anyIcon ? 1.4 * rem : 0;
     nameW = Math.max(nameW, ctx.measureText(c.name).width + iconW);
   }
   const cellW = m.categories.length ? nameW + rem + 2 : 0; // セルの padding と罫線
