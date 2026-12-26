@@ -1183,6 +1183,10 @@ function setMonth(m) {
   }
   viewMonth = m;
   monthPicker.value = m;
+  if (summaryView) {
+    renderSummary();
+    return;
+  }
   renderRows();
   scrollToBottom();
 }
@@ -1199,9 +1203,12 @@ document.getElementById('month-next').addEventListener('click', () => shiftMonth
 // 表示の切り替え。収入/支出のリストと月次表がある。
 // mode は最後に表示したリスト(収入/支出)のまま保ち、月次表は monthlyView で表す
 let monthlyView = false;
+let summaryView = false;
+const summaryEl = document.getElementById('summary-view');
 const monthlyTables = [document.getElementById('thead-monthly'), document.getElementById('table-monthly')];
 const modeButtons = {
   monthly: document.getElementById('mode-monthly'),
+  summary: document.getElementById('mode-summary'),
   expense: document.getElementById('mode-expense'),
   income: document.getElementById('mode-income'),
 };
@@ -1251,26 +1258,106 @@ function renderMonthly() {
   }
 }
 
-// 表示する表とボタンの見た目を変える。表示月はそのまま保つ
-function showView(monthly, m) {
-  const oldTables = monthlyView ? monthlyTables : mode.tables;
+// 表示月の収入・支出を、固定/変動の区分と分類ごとに集計する。
+// 分類の並びは一覧の表示順で、金額0の分類も出す。分類が空・一覧に無いものは変動側に入れ、末尾に別行で出す
+function monthSummary(kind) {
+  const isIncome = kind === INCOME;
+  const items = isIncome ? incomes : transactions;
+  const amountOf = (t) => (isIncome ? t.amount : t.unitPrice * t.quantity);
+  const mk = () => ({ rows: [], total: 0 });
+  const fixed = mk();
+  const variable = mk();
+  const byName = new Map();
+  for (const c of kind.categories) {
+    const sec = c.fixed === true ? fixed : variable;
+    const row = { name: c.name, icon: c.icon || '', amount: 0 };
+    sec.rows.push(row);
+    byName.set(c.name, row);
+  }
+  const extra = new Map();
+  for (const t of items) {
+    if (!t.accountMonth || t.accountMonth !== viewMonth) continue;
+    const v = amountOf(t);
+    const row = byName.get(t.category);
+    if (t.category !== '' && row) {
+      row.amount += v;
+      (kind.categories.find((c) => c.name === t.category).fixed === true ? fixed : variable).total += v;
+      continue;
+    }
+    const label = t.category === '' ? '(分類なし)' : t.category + '(削除済み)';
+    if (!extra.has(label)) extra.set(label, { name: label, icon: '', amount: 0 });
+    extra.get(label).amount += v;
+    variable.total += v;
+  }
+  for (const r of extra.values()) variable.rows.push(r);
+  return { fixed, variable, total: fixed.total + variable.total };
+}
+
+function renderSummary() {
+  summaryEl.textContent = '';
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const side = (cls, title, s, names) => {
+    const box = el('div', 'sum-side ' + cls);
+    const head = el('div', 'sum-head');
+    head.append(el('div', 'sum-title', title), el('div', 'sum-total', formatYen(s.total)));
+    const tables = el('div', 'sum-tables');
+    [[names[0], s.fixed], [names[1], s.variable]].forEach(([n, sec]) => {
+      const t = el('table', 'sum-table');
+      const th = el('tr', 'sum-th');
+      th.append(el('td', 'sum-name', n), el('td', 'sum-amt', formatYen(sec.total)));
+      t.appendChild(th);
+      for (const r of sec.rows) {
+        const tr = el('tr', 'sum-row');
+        const nameTd = el('td', 'sum-name');
+        if (r.icon) nameTd.appendChild(catIconEl(r.icon));
+        nameTd.appendChild(document.createTextNode(r.name));
+        tr.append(nameTd, el('td', 'sum-amt', formatYen(r.amount)));
+        t.appendChild(tr);
+      }
+      tables.appendChild(el('div', 'sum-col', '')).appendChild(t);
+    });
+    box.append(head, tables);
+    return box;
+  };
+  summaryEl.append(
+    side('sum-income', '総収入', monthSummary(INCOME), ['固定', '変動']),
+    side('sum-expense', '総支出', monthSummary(EXPENSE), ['固定費', '変動費']),
+  );
+}
+
+// 表示する表とボタンの見た目を変える。表示月はそのまま保つ。kind は 'list' | 'monthly' | 'summary'
+function showView(kind, m) {
+  const monthly = kind === 'monthly';
+  const summary = kind === 'summary';
+  const oldTables = summaryView ? [summaryEl] : monthlyView ? monthlyTables : mode.tables;
   const old = mode;
   monthlyView = monthly;
+  summaryView = summary;
   mode = m;
   for (const el of oldTables) el.hidden = true;
   if (old !== m) old.rowsEl.textContent = '';
-  for (const el of monthly ? monthlyTables : m.tables) el.hidden = false;
+  for (const el of summary ? [summaryEl] : monthly ? monthlyTables : m.tables) el.hidden = false;
   for (const [name, b] of Object.entries(modeButtons)) {
-    const on = monthly ? name === 'monthly' : name === m.name;
+    const on = monthly || summary ? name === kind : name === m.name;
     b.classList.toggle('selected', on);
     b.setAttribute('aria-pressed', String(on));
   }
   // 表示月のUIとインポート系のボタンは月次表では隠す。
   // レシート取り込みと取引インポートは支出リストの表示中だけ出す
   document.querySelector('.month-picker-group').hidden = monthly;
-  document.getElementById('receipt-open').hidden = monthly || m !== EXPENSE;
-  document.getElementById('import-open').hidden = monthly || m !== EXPENSE;
-  document.getElementById('exp-cat-import-open').hidden = monthly;
+  document.getElementById('receipt-open').hidden = monthly || summary || m !== EXPENSE;
+  document.getElementById('import-open').hidden = monthly || summary || m !== EXPENSE;
+  document.getElementById('exp-cat-import-open').hidden = monthly || summary;
+  if (summary) {
+    renderSummary();
+    scroller.scrollTop = 0;
+    return;
+  }
   if (monthly) {
     renderMonthly();
     scroller.scrollTop = 0;
@@ -1281,11 +1368,14 @@ function showView(monthly, m) {
   scrollToBottom();
 }
 function setMode(m) {
-  if (m === mode && !monthlyView) return;
-  showView(false, m);
+  if (m === mode && !monthlyView && !summaryView) return;
+  showView('list', m);
 }
 modeButtons.monthly.addEventListener('click', () => {
-  if (!monthlyView) showView(true, mode);
+  if (!monthlyView) showView('monthly', mode);
+});
+modeButtons.summary.addEventListener('click', () => {
+  if (!summaryView) showView('summary', mode);
 });
 modeButtons.expense.addEventListener('click', () => setMode(EXPENSE));
 modeButtons.income.addEventListener('click', () => setMode(INCOME));

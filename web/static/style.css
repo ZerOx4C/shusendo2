@@ -493,6 +493,109 @@ td.category {
 th.num {
   text-align: right;
 }
+/* 当月サマリ: 総収入・総支出の見出しボックスと、その下に線でつないだ固定/変動の表 */
+#summary-view {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2rem 4rem;
+  padding: 1.5rem 1rem;
+}
+#summary-view[hidden] {
+  display: none;
+}
+.sum-side {
+  --c: #70a84a;
+  --bg: #dbe9d0;
+  width: 30rem;
+  max-width: 100%;
+}
+.sum-side.sum-expense {
+  --c: #c40000;
+  --bg: #f1d0d0;
+}
+.sum-head {
+  width: 15rem;
+  margin: 0 auto;
+  border: 1px solid #555;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  text-align: center;
+  position: relative;
+}
+.sum-title {
+  background: var(--c);
+  color: #fff;
+  font-size: 1.8rem;
+  font-weight: bold;
+  padding: 0.3rem;
+}
+.sum-total {
+  background: #efefef;
+  font-size: 1.6rem;
+  padding: 0.6rem;
+}
+.sum-tables {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  position: relative;
+  margin-top: 1.5rem;
+}
+/* ボックスから各表へ線をつなぐ: 縦線、横線、各表への縦線 */
+.sum-tables::before {
+  content: '';
+  position: absolute;
+  top: -1.5rem;
+  left: 50%;
+  height: 0.75rem;
+  border-left: 1px solid #555;
+}
+.sum-tables::after {
+  content: '';
+  position: absolute;
+  top: -0.75rem;
+  left: 25%;
+  right: 25%;
+  height: 0.75rem;
+  border: 1px solid #555;
+  border-bottom: 0;
+}
+.sum-col {
+  flex: 1;
+  min-width: 0;
+}
+table.sum-table {
+  min-width: 0;
+  border: 1px solid #555;
+  border-collapse: collapse;
+}
+.sum-table td {
+  border: 1px solid #aaa;
+  padding: 0.35rem 0.5rem;
+}
+.sum-table .sum-amt {
+  text-align: right;
+  background: #fff;
+  white-space: nowrap;
+}
+.sum-th .sum-name {
+  background: var(--c);
+  color: #fff;
+  font-weight: bold;
+  text-align: center;
+}
+.sum-th .sum-amt {
+  background: #efefef;
+}
+.sum-row .sum-name {
+  background: var(--bg);
+  color: var(--c);
+  font-weight: bold;
+}
+.sum-row .sum-name .cat-icon {
+  margin-right: 0.3rem;
+}
 /* 月次表(月・総収入・安定収入・臨時収入・総支出・固定費・変動費の7列) */
 table.monthly {
   min-width: 0;
