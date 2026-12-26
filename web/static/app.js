@@ -1251,7 +1251,7 @@ function renderMonthly() {
     cells.forEach((v, i) => {
       const td = document.createElement('td');
       td.textContent = i === 0 ? v : formatYen(v);
-      if (i > 0) td.className = 'num';
+      if (i > 0) td.className = i <= 3 ? 'num inc' : 'num exp';
       tr.appendChild(td);
     });
     tbody.appendChild(tr);

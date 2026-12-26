@@ -142,15 +142,46 @@ table {
   font-size: small;
 }
 th {
-  background: #eee;
+  background: var(--th-bg, #eee);
   padding: 0.5rem;
   border-bottom: 1px solid #ddd;
 }
 td {
   padding: 0;
 }
+tbody tr {
+  background: var(--row-bg, transparent);
+}
 tbody tr:nth-child(even) {
-  background: #f5f5f5;
+  background: var(--row-even-bg, #f5f5f5);
+}
+/* 種類ごとの色(当月サマリの緑・赤に合わせた薄い色) */
+#thead-income, #table-income {
+  --th-bg: #dbe9d0;
+  --row-bg: #eef5e8;
+  --row-even-bg: #e3eeda;
+}
+#thead-expense, #table-expense {
+  --th-bg: #f1d0d0;
+  --row-bg: #f9eaea;
+  --row-even-bg: #f4dcdc;
+}
+table.monthly .inc {
+  --th-bg: #dbe9d0;
+  --row-bg: #eef5e8;
+  --row-even-bg: #e3eeda;
+}
+table.monthly .exp {
+  --th-bg: #f1d0d0;
+  --row-bg: #f9eaea;
+  --row-even-bg: #f4dcdc;
+}
+table.monthly td.inc, table.monthly td.exp {
+  background: var(--row-bg);
+}
+table.monthly tbody tr:nth-child(even) td.inc,
+table.monthly tbody tr:nth-child(even) td.exp {
+  background: var(--row-even-bg);
 }
 /* 日付: YYYY-MM-DD + カレンダーボタン + 入力欄 padding */
 col.col-date { width: calc(10ch + 3rem); }
