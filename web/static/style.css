@@ -596,6 +596,7 @@ table.sum-table {
   white-space: nowrap;
 }
 .sum-th .sum-name {
+  white-space: nowrap;
   background: var(--c);
   color: #fff;
   font-weight: bold;
@@ -605,6 +606,7 @@ table.sum-table {
   background: #efefef;
 }
 .sum-row .sum-name {
+  white-space: nowrap;
   background: var(--bg);
   color: var(--c);
   font-weight: bold;
