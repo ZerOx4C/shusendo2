@@ -1306,3 +1306,57 @@ td.weight .cat-cell {
   margin-right: 0.75rem;
   color: #b00020;
 }
+/* グラフ: 上に区分ごとの ON/OFF、その下に収入の面と支出の積み上げ棒を重ねた SVG */
+#graph-view {
+  padding: 1rem;
+}
+#graph-view[hidden] {
+  display: none;
+}
+.graph-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 0.5rem;
+}
+.graph-toggles label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+  user-select: none;
+}
+.graph-svg {
+  display: block;
+  font-size: 12px;
+}
+.graph-grid {
+  stroke: #ccc;
+  stroke-width: 1;
+}
+.graph-axis {
+  stroke: #666;
+  stroke-width: 1;
+}
+.graph-ylabel {
+  text-anchor: end;
+  dominant-baseline: middle;
+  fill: #333;
+}
+.graph-xlabel {
+  text-anchor: middle;
+  fill: #333;
+}
+.graph-xlabel.over {
+  fill: #c40000;
+  font-weight: bold;
+}
+.graph-legend-label {
+  dominant-baseline: middle;
+  fill: #333;
+}
+.graph-empty {
+  text-align: center;
+  color: #888;
+}

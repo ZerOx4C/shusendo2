@@ -1209,13 +1209,17 @@ document.getElementById('month-prev').addEventListener('click', () => shiftMonth
 document.getElementById('month-next').addEventListener('click', () => shiftMonth(1));
 
 // 表示の切り替え。収入/支出のリストと月次表がある。
-// mode は最後に表示したリスト(収入/支出)のまま保ち、月次表は monthlyView で表す
+// mode は最後に表示したリスト(収入/支出)のまま保ち、月次表は monthlyView、当月サマリは summaryView、グラフは graphView で表す
 let monthlyView = false;
 let summaryView = false;
+let graphView = false;
 const summaryEl = document.getElementById('summary-view');
+const graphEl = document.getElementById('graph-view');
+const graphChart = document.getElementById('graph-chart');
 const monthlyTables = [document.getElementById('thead-monthly'), document.getElementById('table-monthly')];
 const modeButtons = {
   monthly: document.getElementById('mode-monthly'),
+  graph: document.getElementById('mode-graph'),
   summary: document.getElementById('mode-summary'),
   expense: document.getElementById('mode-expense'),
   income: document.getElementById('mode-income'),
@@ -1338,29 +1342,170 @@ function renderSummary() {
   );
 }
 
-// 表示する表とボタンの見た目を変える。表示月はそのまま保つ。kind は 'list' | 'monthly' | 'summary'
+// グラフに含める区分(安定収入・臨時収入・固定費・変動費)の ON/OFF
+const graphToggles = {
+  stableIncome: document.getElementById('graph-stable'),
+  extraIncome: document.getElementById('graph-extra'),
+  fixedExpense: document.getElementById('graph-fixed'),
+  variableExpense: document.getElementById('graph-variable'),
+};
+for (const cb of Object.values(graphToggles)) cb.addEventListener('change', () => renderGraph());
+window.addEventListener('resize', () => {
+  if (graphView) renderGraph();
+});
+const GRAPH_COLORS = { incomeLine: '#34a853', incomeFill: '#c8e6c9', fixed: '#4f81f0', variable: '#e2402f' };
+
+// 目盛りの間隔を 1・2・5×10^n から選び、最大値を覆う目盛りの上端と間隔を返す
+function niceScale(max) {
+  if (max <= 0) return { top: 10000, step: 2500 };
+  const rough = max / 4;
+  const mag = Math.pow(10, Math.floor(Math.log10(rough)));
+  const step = [1, 2, 2.5, 5, 10].map((f) => f * mag).find((v) => v >= rough);
+  return { top: Math.ceil(max / step) * step, step };
+}
+
+// 計上月ごとの収入(背景の階段状の線と面)と支出(固定費・変動費を下から積んだ棒)を重ねた SVG を描く。
+// 収入はONにした区分の合計、支出はONにした区分だけを積む
+function renderGraph() {
+  graphChart.textContent = '';
+  const rows = monthlySummary();
+  if (!rows.length) {
+    const p = document.createElement('p');
+    p.className = 'graph-empty';
+    p.textContent = 'データがありません';
+    graphChart.appendChild(p);
+    return;
+  }
+  const on = Object.fromEntries(Object.entries(graphToggles).map(([k, cb]) => [k, cb.checked]));
+  const data = rows.map((r) => {
+    const fixed = on.fixedExpense ? r.fixedExpense : 0;
+    const variable = on.variableExpense ? r.variableExpense : 0;
+    return {
+      month: r.month,
+      income: (on.stableIncome ? r.stableIncome : 0) + (on.extraIncome ? r.extraIncome : 0),
+      fixed,
+      variable,
+      expense: fixed + variable,
+    };
+  });
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, parent) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  const W = Math.max(480, Math.floor(graphChart.clientWidth || 0));
+  const H = 420;
+  const m = { left: 96, right: 16, top: 36, bottom: 32 };
+  const pw = W - m.left - m.right;
+  const ph = H - m.top - m.bottom;
+  // 負数(割引の多い月など)があっても目盛りは0から上だけにし、負の部分は0として描く
+  const max = Math.max(0, ...data.map((d) => Math.max(d.income, d.expense)));
+  const { top, step } = niceScale(max);
+  const band = pw / data.length;
+  const x = (i) => m.left + i * band;
+  const y = (v) => m.top + ph - (Math.max(0, Math.min(v, top)) / top) * ph;
+  const svg = mk('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'graph-svg', role: 'img', 'aria-label': '月別の収入と支出のグラフ' });
+
+  // 縦軸の目盛りと横の補助線
+  for (let v = 0; v <= top + step / 2; v += step) {
+    mk('line', { x1: m.left, x2: m.left + pw, y1: y(v), y2: y(v), class: 'graph-grid' }, svg);
+    mk('text', { x: m.left - 6, y: y(v), class: 'graph-ylabel' }, svg).textContent = formatYen(v);
+  }
+
+  // 収入: 階段状の線と、その下を薄く塗った面
+  if (on.stableIncome || on.extraIncome) {
+    let line = '';
+    data.forEach((d, i) => {
+      line += `${i ? 'L' : 'M'}${x(i)},${y(d.income)}L${x(i + 1)},${y(d.income)}`;
+    });
+    mk('path', { d: `${line}L${x(data.length)},${y(0)}L${x(0)},${y(0)}Z`, fill: GRAPH_COLORS.incomeFill, class: 'graph-income-area' }, svg);
+    mk('path', { d: line, fill: 'none', stroke: GRAPH_COLORS.incomeLine, 'stroke-width': 2, class: 'graph-income-line' }, svg);
+  }
+
+  // 支出: 下から固定費・変動費の順に積んだ棒。月ごとの内訳は title で出す
+  const bw = band * 0.65;
+  data.forEach((d, i) => {
+    const g = mk('g', { class: 'graph-bar' + (d.expense > d.income ? ' over' : '') }, svg);
+    const bx = x(i) + (band - bw) / 2;
+    let base = 0;
+    for (const [v, color] of [[d.fixed, GRAPH_COLORS.fixed], [d.variable, GRAPH_COLORS.variable]]) {
+      if (v > 0) {
+        mk('rect', { x: bx, y: y(base + v), width: bw, height: Math.max(0, y(base) - y(base + v)), fill: color }, g);
+        base += v;
+      }
+    }
+    // 棒の無い月でも内訳を見られるよう、帯全体に透明な当たり判定を置く
+    mk('rect', { x: x(i), y: m.top, width: band, height: ph, fill: 'transparent' }, g);
+    const lines = [d.month];
+    if (on.stableIncome || on.extraIncome) lines.push('収入 ' + formatYen(d.income));
+    if (on.fixedExpense || on.variableExpense) lines.push('支出 ' + formatYen(d.expense));
+    if (on.fixedExpense) lines.push('  固定費 ' + formatYen(d.fixed));
+    if (on.variableExpense) lines.push('  変動費 ' + formatYen(d.variable));
+    if ((on.stableIncome || on.extraIncome) && (on.fixedExpense || on.variableExpense)) {
+      lines.push('収支 ' + formatYen(d.income - d.expense));
+    }
+    mk('title', {}, g).textContent = lines.join('\n');
+  });
+
+  // 横軸と月のラベル(重ならないよう間引く)。支出が収入を超えた月のラベルは赤字にする
+  mk('line', { x1: m.left, x2: m.left + pw, y1: y(0), y2: y(0), class: 'graph-axis' }, svg);
+  const every = Math.max(1, Math.ceil(64 / band));
+  data.forEach((d, i) => {
+    if (i % every) return;
+    const over = d.expense > d.income;
+    mk('text', { x: x(i) + band / 2, y: m.top + ph + 18, class: 'graph-xlabel' + (over ? ' over' : '') }, svg).textContent = d.month;
+  });
+
+  // 凡例
+  const legend = [
+    ['総収入', GRAPH_COLORS.incomeLine, on.stableIncome || on.extraIncome],
+    ['固定費', GRAPH_COLORS.fixed, on.fixedExpense],
+    ['変動費', GRAPH_COLORS.variable, on.variableExpense],
+  ];
+  const lg = mk('g', { class: 'graph-legend' }, svg);
+  let lx = m.left;
+  for (const [label, color, enabled] of legend) {
+    const item = mk('g', { opacity: enabled ? 1 : 0.35 }, lg);
+    mk('rect', { x: lx, y: 10, width: 12, height: 12, rx: 2, fill: color }, item);
+    mk('text', { x: lx + 18, y: 16, class: 'graph-legend-label' }, item).textContent = label;
+    lx += 18 + label.length * 14 + 20;
+  }
+  graphChart.appendChild(svg);
+}
+
+// 表示する表とボタンの見た目を変える。表示月はそのまま保つ。kind は 'list' | 'monthly' | 'summary' | 'graph'
 function showView(kind, m) {
   const monthly = kind === 'monthly';
   const summary = kind === 'summary';
-  const oldTables = summaryView ? [summaryEl] : monthlyView ? monthlyTables : mode.tables;
+  const graph = kind === 'graph';
+  const viewEls = (s, mo, g, mm) => (s ? [summaryEl] : mo ? monthlyTables : g ? [graphEl] : mm.tables);
+  const oldTables = viewEls(summaryView, monthlyView, graphView, mode);
   const old = mode;
   monthlyView = monthly;
   summaryView = summary;
+  graphView = graph;
   mode = m;
   for (const el of oldTables) el.hidden = true;
   if (old !== m) old.rowsEl.textContent = '';
-  for (const el of summary ? [summaryEl] : monthly ? monthlyTables : m.tables) el.hidden = false;
+  for (const el of viewEls(summary, monthly, graph, m)) el.hidden = false;
   for (const [name, b] of Object.entries(modeButtons)) {
-    const on = monthly || summary ? name === kind : name === m.name;
+    const on = kind !== 'list' ? name === kind : name === m.name;
     b.classList.toggle('selected', on);
     b.setAttribute('aria-pressed', String(on));
   }
-  // 表示月のUIとインポート系のボタンは月次表では隠す。
+  // 表示月のUIとインポート系のボタンは月次表とグラフでは隠す。
   // レシート取り込みと取引インポートは支出リストの表示中だけ出す
-  document.querySelector('.month-picker-group').hidden = monthly;
-  document.getElementById('receipt-open').hidden = monthly || summary || m !== EXPENSE;
-  document.getElementById('import-open').hidden = monthly || summary || m !== EXPENSE;
-  document.getElementById('exp-cat-import-open').hidden = monthly || summary;
+  document.querySelector('.month-picker-group').hidden = monthly || graph;
+  document.getElementById('receipt-open').hidden = kind !== 'list' || m !== EXPENSE;
+  document.getElementById('import-open').hidden = kind !== 'list' || m !== EXPENSE;
+  document.getElementById('exp-cat-import-open').hidden = monthly || summary || graph;
+  if (graph) {
+    renderGraph();
+    scroller.scrollTop = 0;
+    return;
+  }
   if (summary) {
     renderSummary();
     scroller.scrollTop = 0;
@@ -1376,9 +1521,12 @@ function showView(kind, m) {
   scrollToBottom();
 }
 function setMode(m) {
-  if (m === mode && !monthlyView && !summaryView) return;
+  if (m === mode && !monthlyView && !summaryView && !graphView) return;
   showView('list', m);
 }
+modeButtons.graph.addEventListener('click', () => {
+  if (!graphView) showView('graph', mode);
+});
 modeButtons.monthly.addEventListener('click', () => {
   if (!monthlyView) showView('monthly', mode);
 });

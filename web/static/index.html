@@ -13,7 +13,7 @@
     <h1><img src="logo.svg" alt="shusendo2"></h1>
     <div class="mode-switch" role="group" aria-label="表示切替">
       <button type="button" id="mode-monthly" class="ti ti-table" title="月次表" aria-label="月次表" aria-pressed="false"></button>
-      <button type="button" class="ti ti-chart-bar" title="グラフ" aria-label="グラフ" disabled></button>
+      <button type="button" id="mode-graph" class="ti ti-chart-bar" title="グラフ" aria-label="グラフ" aria-pressed="false"></button>
       <button type="button" id="mode-summary" class="ti ti-scale" title="当月サマリ" aria-label="当月サマリ" aria-pressed="false"></button>
       <button type="button" id="mode-income" class="ti ti-pig-money" title="収入" aria-label="収入" aria-pressed="false"></button>
       <button type="button" id="mode-expense" class="ti ti-shopping-cart selected" title="支出" aria-label="支出" aria-pressed="true"></button>
@@ -83,6 +83,15 @@
       </tbody>
     </table>
     <div id="summary-view" hidden></div>
+    <div id="graph-view" hidden>
+      <div class="graph-toggles">
+        <label><input type="checkbox" id="graph-stable" checked> 安定収入</label>
+        <label><input type="checkbox" id="graph-extra" checked> 臨時収入</label>
+        <label><input type="checkbox" id="graph-fixed" checked> 固定費</label>
+        <label><input type="checkbox" id="graph-variable" checked> 変動費</label>
+      </div>
+      <div id="graph-chart"></div>
+    </div>
     <div class="footer"></div>
   </div>
   <dialog id="exp-cat-dialog">
