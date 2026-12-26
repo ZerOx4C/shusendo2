@@ -114,7 +114,7 @@ input, textarea, select, [contenteditable], [contenteditable] * {
 .settings-wrap[hidden] {
   display: none;
 }
-.settings-menu {
+.cat-menu.settings-menu {
   top: 100%;
   left: auto;
   right: 0;
