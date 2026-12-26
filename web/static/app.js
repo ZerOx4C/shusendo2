@@ -1187,7 +1187,7 @@ function startRowDrag(e, row, grip) {
 // 月の状態の選択UI。分類と同じ形のポップアップメニュー
 const MONTH_STATES = [
   { value: 'open', label: '未確定', icon: 'ti-pencil' },
-  { value: 'agreed', label: '合意済み', icon: 'ti-handshake' },
+  { value: 'agreed', label: '合意済み', icon: 'ti-circle-check' },
   { value: 'settled', label: '精算済み', icon: 'ti-cash' },
 ];
 // 未確定以外の月の状態 { 'YYYY-MM': 'agreed' }
