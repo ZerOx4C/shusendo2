@@ -78,7 +78,6 @@ const EXPENSE = {
   hasTotal: true,
   rowsEl: document.getElementById('rows'),
   tables: [document.getElementById('thead-expense'), document.getElementById('table-expense')],
-  catSettings: document.getElementById('exp-cat-settings'),
   catTitle: '支出の分類',
   newBlank() {
     return { date: '', payee: '', purpose: '', category: '', unitPrice: 0, taxRate: 0, quantity: 1, note: '', payer: [], burden: defaultBurden(), accountMonth: '' };
@@ -117,7 +116,6 @@ const INCOME = {
   hasTotal: false,
   rowsEl: document.getElementById('income-rows'),
   tables: [document.getElementById('thead-income'), document.getElementById('table-income')],
-  catSettings: document.getElementById('inc-cat-settings'),
   catTitle: '収入の分類',
   newBlank() {
     return { date: '', source: '', content: '', category: '', amount: 0, note: '', receiver: [], attribution: defaultBurden(), accountMonth: '' };
@@ -1694,8 +1692,8 @@ function showView(kind, m) {
   document.querySelector('.month-picker-group').hidden = monthly || graph;
   stateSelect.hidden = monthly || graph;
   document.getElementById('receipt-open').hidden = kind !== 'list' || m !== EXPENSE;
-  document.getElementById('import-open').hidden = kind !== 'list' || m !== EXPENSE;
-  document.getElementById('exp-cat-import-open').hidden = monthly || summary || graph;
+  document.getElementById('settings-wrap').hidden = kind !== 'list';
+  closeSettingsMenu();
   if (graph) {
     renderGraph();
     scroller.scrollTop = 0;
@@ -1739,7 +1737,7 @@ function updateCatColWidth() {
   const m = mode;
   // 見出しの表と明細の表の両方の colgroup にある
   const cols = m.tables.flatMap((el) => [...el.querySelectorAll('col.col-cat')]);
-  const th = m.catSettings.closest('th');
+  const th = m.tables[0].querySelector('th.th-cat');
   if (!cols.length || !th) return;
   const range = document.createRange();
   range.selectNodeContents(th);
@@ -2065,8 +2063,6 @@ async function saveExpenseCategories() {
   }
 }
 
-EXPENSE.catSettings.addEventListener('click', () => openExpCatDialog(EXPENSE));
-INCOME.catSettings.addEventListener('click', () => openExpCatDialog(INCOME));
 document.getElementById('exp-cat-cancel').addEventListener('click', () => expCatDialog.close());
 document.getElementById('exp-cat-ok').addEventListener('click', saveExpenseCategories);
 
@@ -2332,7 +2328,6 @@ async function saveMembers() {
   }
 }
 
-for (const b of document.querySelectorAll('.mem-settings')) b.addEventListener('click', openMemDialog);
 document.getElementById('mem-cancel').addEventListener('click', () => memDialog.close());
 document.getElementById('mem-ok').addEventListener('click', saveMembers);
 
@@ -2441,16 +2436,16 @@ async function runImport() {
   scrollToBottom();
 }
 
-document.getElementById('import-open').addEventListener('click', () => {
+function openImportDialog() {
   importText.value = '';
   importError.textContent = '';
   importDialog.showModal();
   importText.focus();
-});
+}
 document.getElementById('import-cancel').addEventListener('click', () => importDialog.close());
 document.getElementById('import-ok').addEventListener('click', runImport);
 
-// 分類インポート。開いたときに表示中のリストの分類(支出の分類・収入の分類)に追加する
+// 分類インポート。開いたときに引数で渡されたリストの分類(支出の分類・収入の分類)に追加する
 const expCatImportDialog = document.getElementById('exp-cat-import-dialog');
 const expCatImportTitle = document.getElementById('exp-cat-import-title');
 const expCatImportText = document.getElementById('exp-cat-import-text');
@@ -2497,17 +2492,71 @@ async function runExpCatImport() {
   }
 }
 
-document.getElementById('exp-cat-import-open').addEventListener('click', () => {
-  catImportTarget = mode;
-  expCatImportTitle.textContent = mode.catTitle + 'のインポート';
+function openExpCatImport(m) {
+  catImportTarget = m;
+  expCatImportTitle.textContent = m.catTitle + 'のインポート';
   expCatImportText.value = '';
   expCatImportError.textContent = '';
   expCatImportDialog.showModal();
   expCatImportText.focus();
-});
+}
 document.getElementById('exp-cat-import-cancel').addEventListener('click', () => expCatImportDialog.close());
 document.getElementById('exp-cat-import-ok').addEventListener('click', runExpCatImport);
 
+// 設定メニュー(月選択行の右端)。項目の並びは収入と支出で同じ
+const settingsWrap = document.getElementById('settings-wrap');
+const settingsOpen = document.getElementById('settings-open');
+let settingsMenu = null;
+
+function closeSettingsMenu() {
+  if (!settingsMenu) return;
+  settingsMenu.remove();
+  settingsMenu = null;
+  settingsOpen.setAttribute('aria-expanded', 'false');
+}
+
+function toggleSettingsMenu() {
+  if (settingsMenu) { closeSettingsMenu(); return; }
+  const entries = [
+    ['メンバー設定', () => openMemDialog()],
+    ['収入分類設定', () => openExpCatDialog(INCOME)],
+    ['支出分類設定', () => openExpCatDialog(EXPENSE)],
+    null,
+    ['収入分類インポート', () => openExpCatImport(INCOME)],
+    ['支出分類インポート', () => openExpCatImport(EXPENSE)],
+    ['支出リストインポート', () => openImportDialog()],
+  ];
+  settingsMenu = document.createElement('div');
+  settingsMenu.className = 'cat-menu settings-menu';
+  settingsMenu.setAttribute('role', 'menu');
+  for (const e of entries) {
+    if (!e) {
+      const hr = document.createElement('div');
+      hr.className = 'settings-sep';
+      settingsMenu.appendChild(hr);
+      continue;
+    }
+    const el = document.createElement('div');
+    el.className = 'cat-item';
+    el.setAttribute('role', 'menuitem');
+    const n = document.createElement('span');
+    n.className = 'cat-item-name';
+    n.textContent = e[0];
+    el.appendChild(n);
+    el.addEventListener('click', () => { closeSettingsMenu(); e[1](); });
+    settingsMenu.appendChild(el);
+  }
+  settingsWrap.appendChild(settingsMenu);
+  settingsOpen.setAttribute('aria-expanded', 'true');
+}
+
+settingsOpen.addEventListener('click', toggleSettingsMenu);
+document.addEventListener('mousedown', (e) => {
+  if (settingsMenu && !settingsWrap.contains(e.target)) closeSettingsMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && settingsMenu) closeSettingsMenu();
+});
 
 // レシート取り込み
 const receiptDialog = document.getElementById('receipt-dialog');
