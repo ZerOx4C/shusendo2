@@ -220,3 +220,24 @@ func TestOpenAddsIncomeTables(t *testing.T) {
 		t.Fatalf("支出の分類が変わった: %+v", cats)
 	}
 }
+
+func TestIncomeNoteTrimmed(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	added, err := AddIncome(db, Income{Date: "2026-12-01", Note: "\n a\nb \n"})
+	if err != nil || added.Note != "a\nb" {
+		t.Fatalf("追加時にトリムされない: %q %v", added.Note, err)
+	}
+	added.Note = " c\nd\n"
+	if err := UpdateIncome(db, added); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListIncomes(db)
+	if err != nil || len(list) != 1 || list[0].Note != "c\nd" {
+		t.Fatalf("更新時にトリムされない: %+v %v", list, err)
+	}
+}

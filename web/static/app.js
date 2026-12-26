@@ -896,6 +896,11 @@ function renderRow(t, placeholder = false) {
       });
     }
     input.addEventListener('change', () => {
+      if (isNote) {
+        t.note = t.note.trim();
+        input.value = t.note;
+        input.dispatchEvent(new Event('input'));
+      }
       if (f.key === 'quantity' && t.quantity < 1) t.quantity = 1;
       save();
     });

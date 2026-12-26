@@ -1048,3 +1048,36 @@ func TestReorderTransactions(t *testing.T) {
 		}
 	}
 }
+
+func TestTransactionNoteTrimmed(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	added, err := AddTransaction(db, Transaction{Date: "2026-12-01", Note: "\n a\nb \n"})
+	if err != nil || added.Note != "a\nb" {
+		t.Fatalf("追加時にトリムされない: %q %v", added.Note, err)
+	}
+	bulk, err := AddTransactions(db, []Transaction{{Date: "2026-12-01", Note: "  x\n"}})
+	if err != nil || bulk[0].Note != "x" {
+		t.Fatalf("一括追加時にトリムされない: %+v %v", bulk, err)
+	}
+	added.Note = "\t c\nd\n\n"
+	if err := UpdateTransaction(db, added); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tr := range list {
+		if tr.ID == added.ID && tr.Note != "c\nd" {
+			t.Fatalf("更新時にトリムされない: %q", tr.Note)
+		}
+		if tr.ID == bulk[0].ID && tr.Note != "x" {
+			t.Fatalf("保存値が違う: %q", tr.Note)
+		}
+	}
+}

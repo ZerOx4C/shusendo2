@@ -71,6 +71,7 @@ func (e *InvalidIncomeError) Error() string {
 // ValidateIncome は in の計上月と受領・帰属を検証し、省略された値を既定値で埋める。
 // 規則は ValidateTransaction と同じ(受領は立替、帰属は負担に当たる)。不正なら InvalidIncomeError を返す。
 func ValidateIncome(in *Income) error {
+	in.Note = strings.TrimSpace(in.Note)
 	if r := checkAccountMonth(in.AccountMonth); r != "" {
 		return &InvalidIncomeError{Reason: r}
 	}

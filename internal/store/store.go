@@ -154,6 +154,7 @@ var accountMonthPattern = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
 // ValidateTransaction は t の計上月と立替・負担を検証し、省略された値を既定値で埋める。
 // 計上月は空か "YYYY-MM" でなければ InvalidTransactionError を返す。
 func ValidateTransaction(t *Transaction) error {
+	t.Note = strings.TrimSpace(t.Note)
 	if r := checkAccountMonth(t.AccountMonth); r != "" {
 		return &InvalidTransactionError{Reason: r}
 	}
