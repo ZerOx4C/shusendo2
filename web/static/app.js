@@ -4,6 +4,13 @@
 const scroller = document.getElementById('scroller');
 const statusEl = document.getElementById('status');
 
+// 失敗した応答から、本文をメッセージにして status を付けたエラーを作る
+async function httpError(res) {
+  const err = new Error(await res.text());
+  err.status = res.status;
+  return err;
+}
+
 // 支出リストの列定義(総額は計算で求めるため含めない)
 const fields = [
   { key: 'date', type: 'date' },
@@ -247,12 +254,12 @@ function buildDateCell(td, get, set) {
 }
 
 // 分類セルを作る。自由入力にせず、フォーカスでポップアップメニューを開いて選ばせる。
-// 選んで値が変わったら onPick を呼ぶ。表示を更新する関数を返す
-function buildCategoryCell(td, t, onPick) {
+// 選んで値が変わったら onPick を呼ぶ。locked なら表示だけでメニューを開かない。表示を更新する関数を返す
+function buildCategoryCell(td, t, onPick, locked = false) {
   td.className = 'category';
   const cell = document.createElement('div');
-  cell.className = 'cat-cell';
-  cell.tabIndex = 0;
+  cell.className = locked ? 'cat-cell locked' : 'cat-cell';
+  if (!locked) cell.tabIndex = 0;
   const iconEl = catIconEl('');
   const nameEl = document.createElement('span');
   nameEl.className = 'cat-name';
@@ -332,6 +339,10 @@ function buildCategoryCell(td, t, onPick) {
     setActive(Math.max(0, items.findIndex((x) => x.name === t.category)));
   };
 
+  if (locked) {
+    render();
+    return render;
+  }
   cell.addEventListener('focus', open);
   cell.addEventListener('blur', close);
   cell.addEventListener('click', open);
@@ -472,13 +483,13 @@ const weightLabels = { payer: '立替', burden: '負担', receiver: '受領', at
 
 // 立替(key='payer')・負担(key='burden')、受領(key='receiver')・帰属(key='attribution')のセルを作る。
 // 分類セルと同じ形のポップアップメニューで、メンバー(負担・帰属は先頭に家計)と「詳細設定」を選ばせる。
-// 選んで値が変わったら onPick を呼ぶ
-function buildWeightCell(td, t, key, onPick, isShown = () => true) {
+// 選んで値が変わったら onPick を呼ぶ。locked なら表示だけでメニューを開かない
+function buildWeightCell(td, t, key, onPick, isShown = () => true, locked = false) {
   const isBurden = key === 'burden' || key === 'attribution';
   td.className = 'category weight';
   const cell = document.createElement('div');
-  cell.className = 'cat-cell';
-  cell.tabIndex = 0;
+  cell.className = locked ? 'cat-cell locked' : 'cat-cell';
+  if (!locked) cell.tabIndex = 0;
   const nameEl = document.createElement('span');
   nameEl.className = 'cat-name';
   const warn = document.createElement('i');
@@ -584,6 +595,10 @@ function buildWeightCell(td, t, key, onPick, isShown = () => true) {
     setActive(idx >= 0 ? idx : items.length - 1);
   };
 
+  if (locked) {
+    render();
+    return render;
+  }
   cell.addEventListener('focus', open);
   cell.addEventListener('blur', close);
   cell.addEventListener('click', open);
@@ -650,6 +665,10 @@ function addRow(t) {
 function renderRow(t, placeholder = false) {
   // 行を描いたときのリスト。保存などの非同期の処理はこのリストに対して行う
   const m = mode;
+  // 表示月がロック中(未確定以外)なら、集計に影響する項目の編集と行の削除をさせない
+  const locked = isLocked();
+  // 最後にサーバーと一致していた内容。ロック中の月への変更を拒否(409)されたら、これに戻す
+  let saved = JSON.stringify(t);
   const tr = document.createElement('tr');
   if (placeholder) tr.className = 'placeholder';
   let creating = t.id === undefined ? null : Promise.resolve();
@@ -688,7 +707,7 @@ function renderRow(t, placeholder = false) {
   delBtn.type = 'button';
   delBtn.className = 'ti ti-trash';
   delBtn.title = '削除';
-  if (t.id !== undefined) delTd.appendChild(delBtn);
+  if (t.id !== undefined && !locked) delTd.appendChild(delBtn);
 
   const showStatus = (msg) => { statusEl.textContent = msg; };
 
@@ -702,7 +721,7 @@ function renderRow(t, placeholder = false) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ accountMonth: t.accountMonth }),
         });
-        if (!res.ok) throw new Error(await res.text());
+        if (!res.ok) throw await httpError(res);
         t.id = (await res.json()).id;
         showStatus('');
       } catch (e) {
@@ -719,7 +738,7 @@ function renderRow(t, placeholder = false) {
 
   // 空行に重要フィールドが入力されたら取引を作って通常の行にして、下に新しい空行を出す
   const activate = () => {
-    if (creating || !hasKey()) return;
+    if (locked || creating || !hasKey()) return;
     create().catch(() => {});
     for (const k in renders) renders[k]();
     delTd.appendChild(delBtn);
@@ -741,7 +760,7 @@ function renderRow(t, placeholder = false) {
       if (creating) await creating;
       if (t.id !== undefined) {
         const res = await fetch(m.api + '/' + t.id, { method: 'DELETE' });
-        if (!res.ok) throw new Error(await res.text());
+        if (!res.ok) throw await httpError(res);
       }
       tr.remove();
       const i = m.items.indexOf(t);
@@ -761,7 +780,8 @@ function renderRow(t, placeholder = false) {
   tr.addEventListener('focusout', (ev) => {
     if (ev.relatedTarget && tr.contains(ev.relatedTarget)) return;
     // 作成済みで中身が空に戻った行は消す(未入力の末尾の空行は残す)
-    if (creating && m.isEmpty(t)) remove();
+    // ロック中の月では消さない
+    if (!locked && creating && m.isEmpty(t)) remove();
   });
 
   const totalTd = document.createElement('td');
@@ -769,21 +789,48 @@ function renderRow(t, placeholder = false) {
   // 総額は支出リストだけの列
   const updateTotal = () => { if (m.hasTotal) totalTd.textContent = formatTotal(t); };
 
+  // 行を最後にサーバーと一致していた内容に戻して表を描き直す。未保存の行は一覧から外す
+  const revert = async () => {
+    // 別の画面で状態が変わった場合に備えて、月の状態も取り直す(失敗しても今の状態のまま描き直す)
+    await reloadMonthStates().catch(() => {});
+    const prev = JSON.parse(saved);
+    for (const k of Object.keys(prev)) {
+      if (k !== 'id' && k !== 'accountMonth') t[k] = prev[k];
+    }
+    if (t.id === undefined) {
+      const i = m.items.indexOf(t);
+      if (i >= 0) m.items.splice(i, 1);
+    }
+    if (m === mode) {
+      const top = scroller.scrollTop;
+      renderRows();
+      scroller.scrollTop = top;
+    }
+  };
+
   const save = async () => {
     try {
       if (!creating) {
-        if (!hasKey()) return; // 重要フィールドが入るまでは画面側で保持する
+        // 重要フィールドが入るまでは画面側で保持する。ロック中の月には作らない
+        if (!hasKey() || locked) return;
         await create();
       }
       await creating;
+      const body = JSON.stringify(t);
       const res = await fetch(m.api + '/' + t.id, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(t),
+        body,
       });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) throw await httpError(res);
+      saved = body;
       statusEl.textContent = '';
     } catch (e) {
+      if (e.status === 409) {
+        await revert();
+        statusEl.textContent = '確定済みの月のため保存できませんでした: ' + e.message;
+        return;
+      }
       statusEl.textContent = '保存に失敗しました: ' + e.message;
     }
   };
@@ -801,7 +848,7 @@ function renderRow(t, placeholder = false) {
           if (isBurden) { touched[key] = true; rd(); }
           activate();
           save();
-        }, isBurden ? () => isShown(key) : undefined);
+        }, isBurden ? () => isShown(key) : undefined, locked);
         if (isBurden) renders[key] = rd;
         tr.appendChild(wtd);
       }
@@ -812,7 +859,7 @@ function renderRow(t, placeholder = false) {
         updatePin();
         activate();
         save();
-      });
+      }, locked);
       tr.appendChild(td);
       continue;
     }
@@ -830,6 +877,8 @@ function renderRow(t, placeholder = false) {
     const isNum = f.type === 'number';
     if (isNote) input.rows = 1;
     else input.type = 'text';
+    // ロック中の月では、集計に影響する数値(単価・件数・金額)を読み取り専用にする
+    if (locked && (f.key === 'quantity' || f.key === m.moneyKey)) input.readOnly = true;
     const show = () => {
       input.value = t[f.key] === 0 || (f.key === 'quantity' && !isShown('quantity')) ? '' : f.fmt(t[f.key]);
     };
@@ -859,6 +908,7 @@ function renderRow(t, placeholder = false) {
       input.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
         e.preventDefault();
+        if (input.readOnly) return;
         // 空欄(未表示)のときは、最初の操作で初期値の 1 にする
         const n = isShown('quantity') ? Math.max(1, t.quantity + (e.key === 'ArrowUp' ? 1 : -1)) : 1;
         touched.quantity = true;
@@ -1001,9 +1051,11 @@ function renderRows() {
   m.rowsEl.textContent = '';
   // 日付ではなく計上月で絞る。計上月が空の行(移行前からある日付が空の行と保存前の行)はどの月にも出す
   const inMonth = (t) => t.accountMonth === '' || t.accountMonth === viewMonth;
+  // ロック中の月では、プレースホルダー行と末尾の空行の代わりに、末尾にロック行を出す
+  const locked = isLocked();
   // ピン留めした組の取引がその月に無ければ、プレースホルダー行を先頭に出す(保存前の入力途中の行は対象外)。
   // 保存済みの行は手動の順(items の順)のまま出す
-  for (const p of m.pins) {
+  for (const p of locked ? [] : m.pins) {
     const has = items.some((t) => t.id !== undefined && inMonth(t) && findPin(t, m) === p);
     if (!has) {
       const t = m.newBlank();
@@ -1014,7 +1066,22 @@ function renderRows() {
   for (const t of items) {
     if (inMonth(t)) renderRow(t);
   }
-  if (!pending) addRow(m.newBlank());
+  if (locked) renderLockRow(m);
+  else if (!pending) addRow(m.newBlank());
+}
+
+// ロック中の月の表の末尾に、追加できないことを示す行を出す
+function renderLockRow(m) {
+  const tr = document.createElement('tr');
+  tr.className = 'lock-row';
+  const td = document.createElement('td');
+  // 掴む部分・ピン留め・各列・総額・立替と負担(受領と帰属)・削除
+  td.colSpan = 3 + m.fields.length + (m.hasTotal ? 1 : 0) + m.weightKeys.length;
+  const icon = document.createElement('i');
+  icon.className = 'ti ti-lock';
+  td.append(icon, '確定済みのため編集できません');
+  tr.appendChild(td);
+  m.rowsEl.appendChild(tr);
 }
 
 // リストの表示中の月の保存済みの行(items の順)
@@ -1203,6 +1270,16 @@ stateCell.append(stateIconEl, stateNameEl);
 stateSelect.appendChild(stateCell);
 
 function monthStateOf(m) { return monthStates[m] || 'open'; }
+// 月がロック中(未確定以外)か。ロック中の月では集計結果が変わる編集をさせない
+function isLocked(m = viewMonth) { return monthStateOf(m) !== 'open'; }
+// 月の状態を読み込み直す
+async function reloadMonthStates() {
+  const res = await fetch('/api/month-states');
+  if (!res.ok) throw new Error(await res.text());
+  monthStates = {};
+  for (const x of (await res.json()) || []) monthStates[x.month] = x.state;
+  renderMonthState();
+}
 
 function renderMonthState() {
   const s = MONTH_STATES.find((x) => x.value === monthStateOf(viewMonth));
@@ -1234,7 +1311,14 @@ function renderMonthState() {
     if (prev === value) return;
     const apply = (v) => {
       if (v === 'open') delete monthStates[month]; else monthStates[month] = v;
-      if (month === viewMonth) renderMonthState();
+      if (month !== viewMonth) return;
+      renderMonthState();
+      // 支出・収入のリストの表示中なら、ロックの有無を反映して描き直す
+      if (!monthlyView && !summaryView && !graphView) {
+        const top = scroller.scrollTop;
+        renderRows();
+        scroller.scrollTop = top;
+      }
     };
     apply(value);
     try {
@@ -2326,6 +2410,10 @@ function parseImport(text) {
 
 async function runImport() {
   importError.textContent = '';
+  if (isLocked()) {
+    importError.textContent = '表示中の月は確定済みのため取り込めません';
+    return;
+  }
   const { errors, list } = parseImport(importText.value);
   if (errors.length > 0) {
     importError.textContent = errors.join('\n');
@@ -2746,6 +2834,10 @@ async function addReceiptFiles(files) {
 
 async function runReceiptImport() {
   receiptError.textContent = '';
+  if (isLocked()) {
+    receiptError.textContent = '表示中の月は確定済みのため反映できません';
+    return;
+  }
   const rc = receiptCur;
   const list = rc.items.filter((it) => it.purpose.trim() !== '' || it.unitPrice !== 0).map((it) => ({
     date: rc.date, payee: rc.payee, purpose: it.purpose, unitPrice: it.unitPrice, taxRate: 0,

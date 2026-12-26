@@ -268,6 +268,23 @@ tr.placeholder input, tr.placeholder .cat-name {
 tr.placeholder .cat-icon {
   color: #bbb;
 }
+/* 確定済みの月の表の末尾の行(追加できないことを示す) */
+tr.lock-row td {
+  padding: 0.6rem 0.5rem;
+  background: #eee;
+  color: #777;
+  text-align: center;
+}
+tr.lock-row .ti {
+  margin-right: 0.3rem;
+}
+/* 確定済みの月の、編集できない分類・立替・負担のセルと数値欄 */
+.cat-cell.locked {
+  cursor: default;
+}
+td input:read-only {
+  cursor: default;
+}
 td input {
   box-sizing: border-box;
   width: 100%;
