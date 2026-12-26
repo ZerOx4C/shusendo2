@@ -60,6 +60,10 @@ CREATE TABLE IF NOT EXISTS pins (
 	purpose  TEXT    NOT NULL DEFAULT '',
 	category TEXT    NOT NULL DEFAULT '',
 	UNIQUE (payee, purpose, category)
+);
+CREATE TABLE IF NOT EXISTS month_states (
+	month TEXT PRIMARY KEY,
+	state TEXT NOT NULL
 )`
 
 // Transaction は取引1件。日付は "YYYY-MM-DD" 形式の文字列(未入力なら空)。

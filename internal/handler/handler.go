@@ -45,6 +45,8 @@ func New(db *sql.DB, rq *receipt.Queue) (http.Handler, error) {
 	mux.HandleFunc("GET /api/pins", a.listPins)
 	mux.HandleFunc("POST /api/pins", a.addPin)
 	mux.HandleFunc("DELETE /api/pins/{id}", a.deletePin)
+	mux.HandleFunc("GET /api/month-states", a.listMonthStates)
+	mux.HandleFunc("PUT /api/month-states/{month}", a.putMonthState)
 	mux.HandleFunc("GET /api/incomes", a.listIncomes)
 	mux.HandleFunc("POST /api/incomes", a.addIncome)
 	mux.HandleFunc("PUT /api/incomes/order", a.reorderIncomes)
@@ -693,4 +695,35 @@ func receiptError(w http.ResponseWriter, err error) {
 	default:
 		serverError(w, err)
 	}
+}
+
+// listMonthStates は未確定以外の状態を持つ月の一覧を返す。
+func (a *api) listMonthStates(w http.ResponseWriter, r *http.Request) {
+	list, err := store.ListMonthStates(a.db)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// putMonthState は月の状態を設定し、設定後の値を返す。
+func (a *api) putMonthState(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		State string `json:"state"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "不正なJSON", http.StatusBadRequest)
+		return
+	}
+	ms, err := store.SetMonthState(a.db, r.PathValue("month"), body.State)
+	if err != nil {
+		if errors.Is(err, store.ErrInvalidMonthState) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ms)
 }

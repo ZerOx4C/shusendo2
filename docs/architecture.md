@@ -40,6 +40,8 @@
 | `DELETE /api/incomes/{id}` | 収入を削除し、`204` を返す。IDが不正なら `400`、無いIDは `404` |
 | `GET /api/income-categories` | 収入の分類の一覧を表示順の配列で返す |
 | `PUT /api/income-categories` | 本文の収入の分類の配列で一覧全体を置き換え、置き換え後の一覧を返す(下記) |
+| `GET /api/month-states` | 未確定以外の状態を持つ月の一覧を `[{"month":"2026-12","state":"agreed"}]` の形の配列(月の昇順)で返す。行が無い月は未確定 |
+| `PUT /api/month-states/{month}` | 本文 `{"state":"open"\|"agreed"\|"settled"}` でその月(`YYYY-MM`)の状態を設定し、設定後の `{month,state}` を返す。`open` は行を消す。月の形式や状態が不正なら `400` で何も変えない |
 | `GET /api/income-pins` | 収入のピン留めした組の一覧をIDの昇順の配列で返す |
 | `POST /api/income-pins` | 本文の組をピン留めする。規則は `POST /api/pins` と同じ |
 | `DELETE /api/income-pins/{id}` | 収入のピン留めを解除し、`204` を返す。IDが不正なら `400`、無いIDは `404` |
@@ -171,6 +173,15 @@
 | `source` | TEXT NOT NULL DEFAULT '' | 収入元 |
 | `content` | TEXT NOT NULL DEFAULT '' | 内容 |
 | `category` | TEXT NOT NULL DEFAULT '' | 収入の分類の名前(分類の名前変更・削除には追従しない) |
+
+### month_states(月の状態)
+
+行が無い月は未確定(`open`)。
+
+| 列 | 型 | 内容 |
+|---|---|---|
+| `month` | TEXT PRIMARY KEY | `YYYY-MM` |
+| `state` | TEXT NOT NULL | `agreed`(合意済み)/ `settled`(精算済み)。`open` は行を持たない |
 
 ## 4. 画面
 
