@@ -144,7 +144,7 @@ table {
 th {
   background: var(--th-bg, #eee);
   padding: 0.5rem;
-  border-bottom: 1px solid #ddd;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.2);
 }
 td {
   padding: 0;
@@ -631,6 +631,10 @@ table.monthly td.num {
 th + th, td + td {
   border-left: 1px solid #ddd;
 }
+/* 見出しは色付き背景の上でも見えるよう、黒の半透明にする */
+th + th {
+  border-left-color: rgba(0, 0, 0, 0.2);
+}
 
 /* ボタンの基本(枠付き) */
 button {
@@ -681,6 +685,10 @@ button:focus-visible {
 }
 .hdr-btn:hover {
   background: #e8e8e8;
+}
+/* 見出し内は背景色に合わせて半透明の黒を重ねる */
+th .hdr-btn:hover {
+  background: rgba(0, 0, 0, 0.1);
 }
 #exp-cat-dialog,
 #icon-dialog,
