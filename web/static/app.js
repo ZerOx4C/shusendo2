@@ -1184,6 +1184,114 @@ function startRowDrag(e, row, grip) {
   grip.addEventListener('lostpointercapture', onCancel);
 }
 
+// 月の状態の選択UI。分類と同じ形のポップアップメニュー
+const MONTH_STATES = [
+  { value: 'open', label: '未確定', icon: 'ti-pencil' },
+  { value: 'agreed', label: '合意済み', icon: 'ti-handshake' },
+  { value: 'settled', label: '精算済み', icon: 'ti-cash' },
+];
+// 未確定以外の月の状態 { 'YYYY-MM': 'agreed' }
+let monthStates = {};
+const stateSelect = document.getElementById('state-select');
+const stateCell = document.createElement('div');
+stateCell.className = 'cat-cell state-cell';
+stateCell.tabIndex = 0;
+stateCell.setAttribute('role', 'button');
+const stateIconEl = document.createElement('i');
+const stateNameEl = document.createElement('span');
+stateCell.append(stateIconEl, stateNameEl);
+stateSelect.appendChild(stateCell);
+
+function monthStateOf(m) { return monthStates[m] || 'open'; }
+
+function renderMonthState() {
+  const s = MONTH_STATES.find((x) => x.value === monthStateOf(viewMonth));
+  stateIconEl.className = 'ti ' + s.icon;
+  stateNameEl.textContent = s.label;
+  stateCell.title = '月の状態: ' + s.label;
+}
+
+{
+  let menu = null;
+  let items = [];
+  let active = -1;
+  const setActive = (i) => {
+    if (active >= 0 && items[active]) items[active].el.classList.remove('active');
+    active = i;
+    if (active >= 0 && items[active]) items[active].el.classList.add('active');
+  };
+  const close = () => {
+    if (!menu) return;
+    menu.remove();
+    menu = null;
+    items = [];
+    active = -1;
+  };
+  const pick = async (value) => {
+    close();
+    const month = viewMonth;
+    const prev = monthStateOf(month);
+    if (prev === value) return;
+    const apply = (v) => {
+      if (v === 'open') delete monthStates[month]; else monthStates[month] = v;
+      if (month === viewMonth) renderMonthState();
+    };
+    apply(value);
+    try {
+      const res = await fetch('/api/month-states/' + month, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state: value }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      statusEl.textContent = '';
+    } catch (e) {
+      apply(prev);
+      statusEl.textContent = '月の状態の保存に失敗しました: ' + e.message;
+    }
+  };
+  const open = () => {
+    if (menu) return;
+    menu = document.createElement('div');
+    menu.className = 'cat-menu';
+    items = MONTH_STATES.map((s) => {
+      const el = document.createElement('div');
+      el.className = 'cat-item';
+      const n = document.createElement('span');
+      n.className = 'cat-item-name';
+      const ic = document.createElement('i');
+      ic.className = 'cat-icon ti ' + s.icon;
+      n.append(ic, s.label);
+      el.appendChild(n);
+      el.addEventListener('mousedown', (e) => e.preventDefault());
+      el.addEventListener('click', () => pick(s.value));
+      menu.appendChild(el);
+      return { el, value: s.value };
+    });
+    stateSelect.appendChild(menu);
+    setActive(Math.max(0, items.findIndex((x) => x.value === monthStateOf(viewMonth))));
+  };
+  stateCell.addEventListener('focus', open);
+  stateCell.addEventListener('blur', close);
+  stateCell.addEventListener('click', open);
+  stateCell.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (menu) { e.preventDefault(); close(); }
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!menu) { open(); return; }
+      const d = e.key === 'ArrowDown' ? 1 : -1;
+      setActive((active + d + items.length) % items.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!menu) { open(); return; }
+      if (active >= 0) pick(items[active].value);
+    }
+  });
+  monthPicker.addEventListener('change', close);
+  renderMonthState();
+}
+
 function setMonth(m) {
   if (!/^\d{4}-\d{2}$/.test(m)) {
     monthPicker.value = viewMonth;
@@ -1191,6 +1299,7 @@ function setMonth(m) {
   }
   viewMonth = m;
   monthPicker.value = m;
+  renderMonthState();
   if (summaryView) {
     renderSummary();
     return;
@@ -1498,6 +1607,7 @@ function showView(kind, m) {
   // 表示月のUIとインポート系のボタンは月次表とグラフでは隠す。
   // レシート取り込みと取引インポートは支出リストの表示中だけ出す
   document.querySelector('.month-picker-group').hidden = monthly || graph;
+  stateSelect.hidden = monthly || graph;
   document.getElementById('receipt-open').hidden = kind !== 'list' || m !== EXPENSE;
   document.getElementById('import-open').hidden = kind !== 'list' || m !== EXPENSE;
   document.getElementById('exp-cat-import-open').hidden = monthly || summary || graph;
@@ -1572,13 +1682,17 @@ document.fonts.ready.then(updateCatColWidth);
 
 async function load() {
   try {
-    const urls = ['/api/members', EXPENSE.catApi, EXPENSE.pinApi, INCOME.catApi, INCOME.pinApi];
+    const urls = ['/api/month-states', '/api/members', EXPENSE.catApi, EXPENSE.pinApi, INCOME.catApi, INCOME.pinApi];
+    let states;
     const list = await Promise.all(urls.map(async (u) => {
       const res = await fetch(u);
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     }));
-    [members, EXPENSE.categories, EXPENSE.pins, INCOME.categories, INCOME.pins] = list;
+    [states, members, EXPENSE.categories, EXPENSE.pins, INCOME.categories, INCOME.pins] = list;
+    monthStates = {};
+    for (const x of states || []) monthStates[x.month] = x.state;
+    renderMonthState();
     updateCatColWidth();
     await Promise.all([loadItems(EXPENSE), loadItems(INCOME)]);
     scrollToBottom();

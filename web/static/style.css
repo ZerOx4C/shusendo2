@@ -1360,3 +1360,22 @@ td.weight .cat-cell {
   text-align: center;
   color: #888;
 }
+
+/* 月の状態の選択。メニューは分類と同じ見た目で、ボタンの直下に出す */
+.state-select {
+  position: relative;
+}
+.state-select[hidden] {
+  display: none;
+}
+.state-cell {
+  border: 1px solid #999;
+  border-radius: 4px;
+  white-space: nowrap;
+  padding: 0.3rem 0.6rem;
+  min-height: 0;
+}
+.state-cell .ti {
+  color: #666;
+  font-size: 1.1rem;
+}
