@@ -1399,7 +1399,7 @@ function addExpCatRow(c) {
   const fixedSlot = document.createElement('span');
   fixedSlot.className = 'fixed-slot';
   const renderFixed = () => {
-    fixedBtn.className = 'ti ti-calendar-repeat' + (c.fixed ? ' fixed' : '');
+    fixedBtn.className = 'ti ' + (c.fixed ? 'ti-pinned fixed' : 'ti-pin');
     fixedBtn.title = c.fixed ? '固定を解除' : '固定にする';
     fixedBtn.setAttribute('aria-label', '固定');
     fixedBtn.setAttribute('aria-pressed', c.fixed ? 'true' : 'false');
@@ -1430,7 +1430,7 @@ function addExpCatRow(c) {
     fixedSlot.appendChild(fixedBtn);
     delSlot.appendChild(del);
   }
-  row.append(gripSlot, iconSlot, name, desc, fixedSlot, delSlot);
+  row.append(gripSlot, fixedSlot, iconSlot, name, desc, delSlot);
   expCatList.appendChild(row);
   expCatDraft.push(c);
 
