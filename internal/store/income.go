@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS income_categories (
 	name        TEXT    NOT NULL UNIQUE,
 	description TEXT    NOT NULL DEFAULT '',
 	sort_order  INTEGER NOT NULL DEFAULT 0,
-	icon        TEXT    NOT NULL DEFAULT ''
+	icon        TEXT    NOT NULL DEFAULT '',
+	fixed       INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS income_pins (
 	id       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -183,7 +184,7 @@ func (e *InvalidIncomeCategoriesError) Error() string {
 
 // ListIncomeCategories は収入の分類を表示順で返す。
 func ListIncomeCategories(db *sql.DB) ([]IncomeCategory, error) {
-	rows, err := db.Query(`SELECT id, name, description, icon FROM income_categories ORDER BY sort_order, id`)
+	rows, err := db.Query(`SELECT id, name, description, icon, fixed FROM income_categories ORDER BY sort_order, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +192,7 @@ func ListIncomeCategories(db *sql.DB) ([]IncomeCategory, error) {
 	list := []IncomeCategory{}
 	for rows.Next() {
 		var c IncomeCategory
-		if err := rows.Scan(&c.ID, &c.Name, &c.Description, &c.Icon); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Description, &c.Icon, &c.Fixed); err != nil {
 			return nil, err
 		}
 		list = append(list, c)

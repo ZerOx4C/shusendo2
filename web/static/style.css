@@ -695,6 +695,7 @@ button:focus-visible {
 }
 .cat-trow .grip-slot,
 .cat-trow .icon-slot,
+.cat-trow .fixed-slot,
 .cat-trow .del-slot {
   flex: none;
   display: flex;
@@ -702,6 +703,7 @@ button:focus-visible {
 }
 .cat-trow .grip-slot button,
 .cat-trow .icon-slot button,
+.cat-trow .fixed-slot button,
 .cat-trow .del-slot button {
   flex: 1;
   border: 0;
@@ -728,6 +730,17 @@ button:focus-visible {
 .cat-trow .icon-slot .no-icon {
   color: #bbb;
 }
+/* 固定のボタン。ピン留めボタンに倣い、未設定は薄く、設定済みは青くする */
+.cat-trow .fixed-slot button {
+  color: #bbb;
+  cursor: pointer;
+}
+.cat-trow .fixed-slot button:hover {
+  background: #eee;
+}
+.cat-trow .fixed-slot button.fixed {
+  color: #2a6fdb;
+}
 .cat-trow .del-slot button {
   color: #b00020;
 }
@@ -736,6 +749,7 @@ button:focus-visible {
 }
 .cat-trow .grip-slot button:focus-visible,
 .cat-trow .icon-slot button:focus-visible,
+.cat-trow .fixed-slot button:focus-visible,
 .cat-trow .del-slot button:focus-visible {
   outline: 2px solid #2a6fdb;
   outline-offset: -2px;

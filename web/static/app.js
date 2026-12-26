@@ -1384,6 +1384,22 @@ function addExpCatRow(c) {
   desc.type = 'text';
   desc.placeholder = '説明';
   desc.value = c.description;
+  // 固定(固定費・固定収入)を切り替えるボタン。値は編集中の一覧に持ち、決定のときに送る
+  const fixedBtn = document.createElement('button');
+  fixedBtn.type = 'button';
+  const fixedSlot = document.createElement('span');
+  fixedSlot.className = 'fixed-slot';
+  const renderFixed = () => {
+    fixedBtn.className = 'ti ti-calendar-repeat' + (c.fixed ? ' fixed' : '');
+    fixedBtn.title = c.fixed ? '固定を解除' : '固定にする';
+    fixedBtn.setAttribute('aria-label', '固定');
+    fixedBtn.setAttribute('aria-pressed', c.fixed ? 'true' : 'false');
+  };
+  renderFixed();
+  fixedBtn.addEventListener('click', () => {
+    c.fixed = !c.fixed;
+    renderFixed();
+  });
   const del = document.createElement('button');
   del.type = 'button';
   del.className = 'ti ti-trash';
@@ -1397,14 +1413,15 @@ function addExpCatRow(c) {
   };
   setGripLabel();
   const isBlank = c.id === undefined && c.name === '' && c.description === '';
-  // 末尾の空行は掴む部分・アイコン・削除ボタンを出さない(動かせず、ほかの行もその下へは入らない)
+  // 末尾の空行は掴む部分・アイコン・固定・削除ボタンを出さない(動かせず、ほかの行もその下へは入らない)
   let active = !isBlank;
   if (active) {
     gripSlot.appendChild(grip);
     iconSlot.appendChild(iconBtn);
+    fixedSlot.appendChild(fixedBtn);
     delSlot.appendChild(del);
   }
-  row.append(gripSlot, iconSlot, name, desc, delSlot);
+  row.append(gripSlot, iconSlot, name, desc, fixedSlot, delSlot);
   expCatList.appendChild(row);
   expCatDraft.push(c);
 
@@ -1416,8 +1433,9 @@ function addExpCatRow(c) {
       active = true;
       gripSlot.appendChild(grip);
       iconSlot.appendChild(iconBtn);
+      fixedSlot.appendChild(fixedBtn);
       delSlot.appendChild(del);
-      addExpCatRow({ name: '', description: '', icon: '' });
+      addExpCatRow({ name: '', description: '', icon: '', fixed: false });
     }
   });
   del.addEventListener('click', () => {
@@ -1555,8 +1573,10 @@ function openExpCatDialog(m) {
   expCatList.textContent = '';
   expCatError.textContent = '';
   expCatDraft = [];
-  for (const c of m.categories) addExpCatRow({ id: c.id, name: c.name, description: c.description, icon: c.icon || '' });
-  addExpCatRow({ name: '', description: '', icon: '' });
+  for (const c of m.categories) {
+    addExpCatRow({ id: c.id, name: c.name, description: c.description, icon: c.icon || '', fixed: c.fixed === true });
+  }
+  addExpCatRow({ name: '', description: '', icon: '', fixed: false });
   expCatDialog.showModal();
 }
 
@@ -1565,7 +1585,7 @@ async function saveExpenseCategories() {
   const body = expCatDraft
     .filter((c) => c.name.trim() !== '')
     .map((c) => {
-      const o = { name: c.name.trim(), description: c.description, icon: c.icon || '' };
+      const o = { name: c.name.trim(), description: c.description, icon: c.icon || '', fixed: c.fixed === true };
       return c.id === undefined ? o : { id: c.id, ...o };
     });
   try {
@@ -1993,7 +2013,9 @@ async function runExpCatImport() {
     expCatImportError.textContent = '追加する分類がありません';
     return;
   }
-  const body = m.categories.map((c) => ({ id: c.id, name: c.name, description: c.description })).concat(added);
+  const body = m.categories
+    .map((c) => ({ id: c.id, name: c.name, description: c.description, fixed: c.fixed === true }))
+    .concat(added);
   try {
     const res = await fetch(m.catApi, {
       method: 'PUT',

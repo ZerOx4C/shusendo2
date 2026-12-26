@@ -142,6 +142,21 @@ func TestIncomeCategoriesAPI(t *testing.T) {
 	if rec := do(h, "GET", "/api/expense-categories", ""); strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("支出の分類が変わった: %s", rec.Body.String())
 	}
+	rec = do(h, "PUT", "/api/income-categories", `[{"id":`+jsonID(list[0].ID)+`,"name":"給与","description":"会社から","icon":"cash","fixed":true},{"id":`+jsonID(list[1].ID)+`,"name":"利息"}]`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("固定を保存できない: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(h, "GET", "/api/income-categories", "")
+	var fixed []store.IncomeCategory
+	if err := json.Unmarshal(rec.Body.Bytes(), &fixed); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixed) != 2 || !fixed[0].Fixed || fixed[1].Fixed {
+		t.Fatalf("固定の値が違う: %+v", fixed)
+	}
+	if rec := do(h, "GET", "/api/expense-categories", ""); strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("支出の分類が変わった: %s", rec.Body.String())
+	}
 
 	rec = do(h, "POST", "/api/incomes", `{"category":"給与"}`)
 	var in store.Income

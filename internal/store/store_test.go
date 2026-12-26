@@ -878,6 +878,56 @@ func TestOpenAddsCategoryIconColumn(t *testing.T) {
 	}
 }
 
+// fixed 列が無い古いDBを開くと、支出・収入の分類に列が足され、既存の分類は固定でないものになる。
+func TestOpenAddsCategoryFixedColumn(t *testing.T) {
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", filepath.Join(dir, DBFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE expense_categories (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		name        TEXT    NOT NULL UNIQUE,
+		description TEXT    NOT NULL DEFAULT '',
+		sort_order  INTEGER NOT NULL DEFAULT 0,
+		icon        TEXT    NOT NULL DEFAULT ''
+	);
+	CREATE TABLE income_categories (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		name        TEXT    NOT NULL UNIQUE,
+		description TEXT    NOT NULL DEFAULT '',
+		sort_order  INTEGER NOT NULL DEFAULT 0,
+		icon        TEXT    NOT NULL DEFAULT ''
+	);
+	INSERT INTO expense_categories (name) VALUES ('家賃');
+	INSERT INTO income_categories (name) VALUES ('給与')`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	exp, err := ListExpenseCategories(db)
+	if err != nil || len(exp) != 1 || exp[0].Name != "家賃" || exp[0].Fixed {
+		t.Fatalf("既存の支出の分類が違う: %+v %v", exp, err)
+	}
+	inc, err := ListIncomeCategories(db)
+	if err != nil || len(inc) != 1 || inc[0].Name != "給与" || inc[0].Fixed {
+		t.Fatalf("既存の収入の分類が違う: %+v %v", inc, err)
+	}
+	exp[0].Fixed = true
+	if exp, err = ReplaceExpenseCategories(db, exp); err != nil || !exp[0].Fixed {
+		t.Fatalf("支出の分類を固定にできない: %+v %v", exp, err)
+	}
+	inc[0].Fixed = true
+	if inc, err = ReplaceIncomeCategories(db, inc); err != nil || !inc[0].Fixed {
+		t.Fatalf("収入の分類を固定にできない: %+v %v", inc, err)
+	}
+}
+
 // sort_order 列が無い古いDBを開くと列が足され、既存の行は以前の表示順(日付順、空は末尾、同じならID順)になる。
 func TestOpenAddsSortOrderColumn(t *testing.T) {
 	dir := t.TempDir()

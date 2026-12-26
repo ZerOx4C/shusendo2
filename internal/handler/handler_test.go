@@ -239,6 +239,18 @@ func TestExpenseCategoriesAPI(t *testing.T) {
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "shopping-cart") {
 		t.Fatalf("アイコン省略で空にならない: %d %s", rec.Code, rec.Body.String())
 	}
+	rec = do(h, "PUT", "/api/expense-categories", `[{"name":"食費","fixed":true},{"name":"日用品"}]`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"食費","description":"","icon":"","fixed":true`) ||
+		!strings.Contains(rec.Body.String(), `"name":"日用品","description":"","icon":"","fixed":false`) {
+		t.Fatalf("固定を保存できない: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "GET", "/api/expense-categories", ""); !strings.Contains(rec.Body.String(), `"name":"食費","description":"","icon":"","fixed":true`) {
+		t.Fatalf("固定を読めない: %s", rec.Body.String())
+	}
+	rec = do(h, "PUT", "/api/expense-categories", `[{"name":"食費","description":"食べ物"},{"name":"日用品"}]`)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"fixed":true`) {
+		t.Fatalf("固定の省略で false にならない: %d %s", rec.Code, rec.Body.String())
+	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
