@@ -1206,23 +1206,31 @@ const modeButtons = {
   income: document.getElementById('mode-income'),
 };
 
-// 計上月ごとの総収入・総支出を、最も古い月から最も新しい月まで(間の月は0円で)並べる
+// 計上月ごとの安定/臨時収入・固定費/変動費を、最も古い月から最も新しい月まで(間の月は0円で)並べる。
+// 分類が空・一覧に無いものは「固定」OFF として扱う。総収入・総支出は内訳の合計
 function monthlySummary() {
+  const zero = () => ({ stableIncome: 0, extraIncome: 0, fixedExpense: 0, variableExpense: 0 });
   const sums = new Map();
   const add = (month, key, v) => {
     if (!month) return;
-    if (!sums.has(month)) sums.set(month, { income: 0, expense: 0 });
+    if (!sums.has(month)) sums.set(month, zero());
     sums.get(month)[key] += v;
   };
-  for (const t of transactions) add(t.accountMonth, 'expense', t.unitPrice * t.quantity);
-  for (const t of incomes) add(t.accountMonth, 'income', t.amount);
+  const isFixed = (m, name) => name !== '' && m.categories.some((c) => c.name === name && c.fixed === true);
+  for (const t of transactions) {
+    add(t.accountMonth, isFixed(EXPENSE, t.category) ? 'fixedExpense' : 'variableExpense', t.unitPrice * t.quantity);
+  }
+  for (const t of incomes) {
+    add(t.accountMonth, isFixed(INCOME, t.category) ? 'stableIncome' : 'extraIncome', t.amount);
+  }
   if (!sums.size) return [];
   const keys = [...sums.keys()].sort();
   const toIdx = (k) => { const [y, m] = k.split('-').map(Number); return y * 12 + m - 1; };
   const rows = [];
   for (let i = toIdx(keys[0]); i <= toIdx(keys[keys.length - 1]); i++) {
     const k = String(Math.floor(i / 12)).padStart(4, '0') + '-' + String(i % 12 + 1).padStart(2, '0');
-    rows.push({ month: k, ...(sums.get(k) || { income: 0, expense: 0 }) });
+    const r = sums.get(k) || zero();
+    rows.push({ month: k, ...r, income: r.stableIncome + r.extraIncome, expense: r.fixedExpense + r.variableExpense });
   }
   return rows;
 }
@@ -1232,17 +1240,17 @@ function renderMonthly() {
   tbody.textContent = '';
   for (const r of monthlySummary()) {
     const tr = document.createElement('tr');
-    for (const [text, num] of [[r.month, false], [formatYen(r.income), true], [formatYen(r.expense), true]]) {
+    const cells = [r.month, r.income, r.stableIncome, r.extraIncome, r.expense, r.fixedExpense, r.variableExpense];
+    cells.forEach((v, i) => {
       const td = document.createElement('td');
-      td.textContent = text;
-      if (num) td.className = 'num';
+      td.textContent = i === 0 ? v : formatYen(v);
+      if (i > 0) td.className = 'num';
       tr.appendChild(td);
-    }
+    });
     tbody.appendChild(tr);
   }
 }
 
-// 表示する表とボタンの見た目を変える。表示月はそのまま保つ
 function showView(monthly, m) {
   const oldTables = monthlyView ? monthlyTables : mode.tables;
   const old = mode;
