@@ -59,6 +59,7 @@ const EXPENSE = {
   catApi: '/api/expense-categories',
   pinApi: '/api/pins',
   items: transactions,
+  contentKey: 'purpose', // 分類の自動割り当てに使う内容のフィールド
   categories: [],
   pins: [],
   fields,
@@ -97,6 +98,7 @@ const INCOME = {
   catApi: '/api/income-categories',
   pinApi: '/api/income-pins',
   items: incomes,
+  contentKey: 'content',
   categories: [],
   pins: [],
   fields: incomeFields,
@@ -189,12 +191,13 @@ function catIconEl(name) {
 }
 
 // ほかの取引のうち同じ内容のもので最も多く使われている分類を返す。無ければ ''
-function guessCategory(t) {
-  const p = t.purpose.trim();
+function guessCategory(t, list = mode) {
+  const key = list.contentKey;
+  const p = t[key].trim();
   if (p === '') return '';
   const counts = new Map();
-  for (const o of transactions) {
-    if (o === t || o.category === '' || o.purpose.trim() !== p) continue;
+  for (const o of list.items) {
+    if (o === t || o.category === '' || o[key].trim() !== p) continue;
     counts.set(o.category, (counts.get(o.category) || 0) + 1);
   }
   let best = '';
@@ -884,11 +887,11 @@ function renderRow(t, placeholder = false) {
       }
       updateTotal();
     });
-    if (f.key === 'purpose') {
+    if (f.key === m.contentKey) {
       // 分類が空なら、同じ内容のほかの取引で最も多い分類を割り当てる(直後の save で保存される)
       input.addEventListener('change', () => {
         if (t.category !== '') return;
-        const c = guessCategory(t);
+        const c = guessCategory(t, m);
         if (c === '') return;
         t.category = c;
         renderCategory();
@@ -2484,7 +2487,7 @@ async function runReceiptImport() {
   const rc = receiptCur;
   const list = rc.items.filter((it) => it.purpose.trim() !== '' || it.unitPrice !== 0).map((it) => ({
     date: rc.date, payee: rc.payee, purpose: it.purpose, unitPrice: it.unitPrice, taxRate: 0,
-    quantity: it.quantity, note: '', category: guessCategory({ purpose: it.purpose }),
+    quantity: it.quantity, note: '', category: guessCategory({ purpose: it.purpose }, EXPENSE),
     payer: rc.payer, burden: rc.burden, accountMonth: viewMonth,
   }));
   if (list.length === 0) {
