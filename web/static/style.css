@@ -816,6 +816,9 @@ th .hdr-btn:hover {
 .cat-trow + .cat-trow {
   border-top: 1px solid #ddd;
 }
+.cat-trow:last-child {
+  border-bottom: 1px solid #ddd;
+}
 .cat-trow > * + * {
   border-left: 1px solid #ddd;
 }
