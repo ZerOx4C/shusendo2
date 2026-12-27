@@ -1081,3 +1081,28 @@ func TestTransactionNoteTrimmed(t *testing.T) {
 		}
 	}
 }
+
+// 割引・消費税・空を除き、重複をまとめて新しい順に返す。
+func TestRecentPurposes(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, tr := range []Transaction{
+		{Date: "2026-12-03", Purpose: "牛乳", UnitPrice: 198},
+		{Date: "2026-12-01", Purpose: "牛乳", UnitPrice: 198},
+		{Date: "2026-12-02", Purpose: "卵", UnitPrice: 308},
+		{Date: "2026-12-04", Purpose: "割引", UnitPrice: -30},
+		{Date: "2026-12-04", Purpose: "消費税", UnitPrice: 40},
+		{Date: "2026-12-04", UnitPrice: 100},
+	} {
+		if _, err := AddTransaction(db, tr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := RecentPurposes(db)
+	if want := []string{"牛乳", "卵"}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("結果が違う: %v %v", got, err)
+	}
+}

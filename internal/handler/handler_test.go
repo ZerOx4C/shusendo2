@@ -541,7 +541,7 @@ func TestReceiptsAPI(t *testing.T) {
 		}
 	}
 
-	// 書き写し・行の分類・店と日付の順に呼ばれる
+	// 書き写し・行の分類・店と日付・品名の補完の順に呼ばれる
 	var broken atomic.Bool
 	broken.Store(true)
 	var calls atomic.Int64
@@ -549,11 +549,12 @@ func TestReceiptsAPI(t *testing.T) {
 		"店\n牛乳 ¥198\n小計 ¥198\n税 ¥15\n合計 ¥213",
 		`{"1: 店":"other","2: 牛乳 ¥198":"item","3: 小計 ¥198":"subtotal","4: 税 ¥15":"tax","5: 合計 ¥213":"total"}`,
 		`{"chain":"店","branch":"","date":"2026-12-20"}`,
+		`{"1: 牛乳":"牛乳"}`,
 	}
 	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		content := "JSONでない"
 		if !broken.Load() {
-			content = replies[(calls.Add(1)-1)%3]
+			content = replies[(calls.Add(1)-1)%4]
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"message": map[string]any{"role": "assistant", "content": content}, "done": true})
 	}))
@@ -563,7 +564,7 @@ func TestReceiptsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	rq := receipt.NewQueue(receipt.NewReader(ollama.URL, "m"))
+	rq := receipt.NewQueue(receipt.NewReader(ollama.URL, "m", func() ([]string, error) { return nil, nil }))
 	defer rq.Close()
 	h, err := New(db, rq)
 	if err != nil {

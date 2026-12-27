@@ -387,6 +387,29 @@ func ListTransactions(db *sql.DB) ([]Transaction, error) {
 	return list, rows.Err()
 }
 
+// maxRecentPurposes は RecentPurposes が返す数の上限。LLMに渡しても文脈の長さに収まる数にする。
+const maxRecentPurposes = 300
+
+// RecentPurposes は過去に買ったものの用途を、重複を除いて新しい順に返す。割引と消費税は除く。
+func RecentPurposes(db *sql.DB) ([]string, error) {
+	rows, err := db.Query(`SELECT purpose FROM transactions
+		WHERE purpose NOT IN ('', '消費税') AND unit_price > 0
+		GROUP BY purpose ORDER BY MAX(date) DESC, MAX(id) DESC LIMIT ?`, maxRecentPurposes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		list = append(list, p)
+	}
+	return list, rows.Err()
+}
+
 // nextSortOrder は既存の最大値より1つ後ろの並び順を求める式。追加した取引を末尾に置くのに使う。
 const nextSortOrder = `(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM transactions)`
 

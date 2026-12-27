@@ -85,25 +85,29 @@ func (m *mockOllama) start(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// 書き写し・行の分類・店と日付の順に尋ね、明細を組み立てる。
+// noNames は過去の品名が無いことを表す。
+func noNames() ([]string, error) { return nil, nil }
+
+// 書き写し・行の分類・店と日付・品名の補完の順に尋ね、明細を組み立てる。
 func TestReadImage(t *testing.T) {
 	m := &mockOllama{contents: []string{
 		"スーパーA\n東店 TEL:00-0000\n\n 牛乳 & \"卵\" ¥198 \n合計 ¥198\n",
 		`{"1: スーパーA":"other","2: 東店 TEL:00-0000":"other","3: 牛乳 & \"卵\" ¥198":"item","4: 合計 ¥198":"total"}`,
 		`{"chain":" スーパーA ","branch":"東店","date":"2026/12/20"}`,
+		`{"1: 牛乳 & \"卵\"":" 牛乳 & \"卵焼き\" "}`,
 	}}
 	srv := m.start(t)
 	img := []byte("\x89PNG\r\n\x1a\nimage")
-	got, err := NewReader(srv.URL+"/", "vision").Read(context.Background(), img)
+	got, err := NewReader(srv.URL+"/", "vision", func() ([]string, error) { return []string{"卵焼き"}, nil }).Read(context.Background(), img)
 	if err != nil {
 		t.Fatal(err)
 	}
 	total := int64(198)
-	want := Receipt{Date: "2026-12-20", Payee: "スーパーA 東店", Items: []Item{{Purpose: `牛乳 & "卵"`, UnitPrice: 198, Quantity: 1}}, Total: &total}
+	want := Receipt{Date: "2026-12-20", Payee: "スーパーA 東店", Items: []Item{{Purpose: `牛乳 & "卵焼き"`, UnitPrice: 198, Quantity: 1}}, Total: &total}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("結果が違う: %+v", got)
 	}
-	if len(m.reqs) != 3 {
+	if len(m.reqs) != 4 {
 		t.Fatalf("呼び出し回数が違う: %d", len(m.reqs))
 	}
 	for i, req := range m.reqs {
@@ -116,6 +120,32 @@ func TestReadImage(t *testing.T) {
 	}
 	if p := m.reqs[2].Messages[0].Content; !strings.Contains(p, "東店 TEL") || strings.Contains(p, "牛乳") {
 		t.Fatalf("店を尋ねる文章に明細が混ざっているか、店の行が無い: %s", p)
+	}
+}
+
+// 割引と消費税は補完を頼まない。補完できないときや答えが空のときは、読み取ったままにする。
+func TestComplete(t *testing.T) {
+	items := func() []Item {
+		return []Item{{"ベビーチ", 98, 1}, {"割引 5%", -5, 1}, {"舞茸", 100, 1}, {taxPurpose, 15, 1}}
+	}
+	m := &mockOllama{contents: []string{`{"1: ベビーチ":"ベビーチーズ","2: 舞茸":""}`}}
+	got := items()
+	if err := NewReader(m.start(t).URL, "m", noNames).complete(context.Background(), got); err != nil {
+		t.Fatal(err)
+	}
+	want := items()
+	want[0].Purpose = "ベビーチーズ"
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("結果が違う: %+v", got)
+	}
+	if f := string(m.reqs[0].Format); strings.Contains(f, "割引") || strings.Contains(f, taxPurpose) {
+		t.Fatalf("割引か消費税の補完を頼んでいる: %s", f)
+	}
+
+	got = items()
+	bad := &mockOllama{contents: []string{"読めない"}}
+	if err := NewReader(bad.start(t).URL, "m", noNames).complete(context.Background(), got); err == nil || !reflect.DeepEqual(got, items()) {
+		t.Fatalf("失敗したのに書き換わったか、エラーにならない: %+v %v", got, err)
 	}
 }
 
@@ -162,7 +192,7 @@ func TestReadLLMErrors(t *testing.T) {
 		"解釈できない": badSrv.URL,
 		"接続できない": closed.URL,
 	} {
-		_, err := NewReader(url, "m").Read(context.Background(), []byte("x"))
+		_, err := NewReader(url, "m", noNames).Read(context.Background(), []byte("x"))
 		var le *LLMError
 		if !errors.As(err, &le) {
 			t.Fatalf("%s: LLMError にならない: %v", name, err)

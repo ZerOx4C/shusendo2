@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -50,20 +51,23 @@ const llmTimeout = 10 * time.Minute
 type Reader struct {
 	url    string
 	model  string
+	names  func() ([]string, error)
 	client *http.Client
 }
 
 // NewReader は接続先(例: http://localhost:11434)とモデル名を指定してReaderを作る。
-func NewReader(url, model string) *Reader {
+// names は過去に買った品名を返す関数で、品名の補完の手がかりにする。
+func NewReader(url, model string, names func() ([]string, error)) *Reader {
 	return &Reader{
 		url:    strings.TrimRight(url, "/"),
 		model:  model,
+		names:  names,
 		client: &http.Client{Timeout: llmTimeout},
 	}
 }
 
 // 1回の指示で読み取りと整理を両方させると、符号の誤りや行の抜けが起きやすいので、
-// 書き写し・行の分類・店と日付の3回に分けて尋ね、金額の計算はプログラムで行う。
+// 書き写し・行の分類・店と日付・品名の補完の4回に分けて尋ね、金額の計算はプログラムで行う。
 const (
 	transcribePrompt = `この画像のレシートに印字された文字を、上から順に1行ずつ、そのまま書き写してください。`
 
@@ -85,6 +89,13 @@ const (
 - other: それ以外すべて(店の情報、商品コード、対象額、支払い、お釣り、点数など)
 
 `
+
+	completePrompt = `次は日本のレシートから読み取った商品名です。末尾が切れた名前の続きを補い、読み間違いの文字を直してください。
+- 桁数の制限で語の途中で切れている名前だけ、その語の続きを補う。
+- 似た形の文字の読み間違いを直す。
+- それ以外の名前は、一字も変えずにそのまま答える。語を足したり、削ったり、別の商品に置き換えたりしない。
+- 続きが分からなければ、そのまま答える。
+`
 )
 
 // llmOptions はOllamaに渡す設定。値を変えるとモデルが読み込み直されるので、どの呼び出しも同じにする。
@@ -102,13 +113,18 @@ var storeSchema = json.RawMessage(`{
   "required": ["chain", "branch", "date"]
 }`)
 
-// classifySchema は、keys のすべてに種類を答えさせるJSONの形を作る。
-// 行の順に答えさせるため、キーが並べ替えられる map は使わない。
+// classifySchema は、keys のすべてに行の種類を答えさせるJSONの形を作る。
 func classifySchema(keys []string) (json.RawMessage, error) {
 	kinds, err := json.Marshal([]string{kindItem, kindDetail, kindDiscount, kindSubtotal, kindTax, kindTotal, kindOther})
 	if err != nil {
 		return nil, err
 	}
+	return keysSchema(keys, fmt.Sprintf(`{"type":"string","enum":%s}`, kinds))
+}
+
+// keysSchema は、keys のすべてに value の形で答えさせるJSONの形を作る。
+// keys の順に答えさせるため、キーが並べ替えられる map は使わない。
+func keysSchema(keys []string, value string) (json.RawMessage, error) {
 	required, err := json.Marshal(keys)
 	if err != nil {
 		return nil, err
@@ -123,7 +139,7 @@ func classifySchema(keys []string) (json.RawMessage, error) {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		fmt.Fprintf(&b, `%s:{"type":"string","enum":%s}`, name, kinds)
+		fmt.Fprintf(&b, `%s:%s`, name, value)
 	}
 	fmt.Fprintf(&b, `},"required":%s}`, required)
 	return b.Bytes(), nil
@@ -192,16 +208,20 @@ func (r *Reader) Read(ctx context.Context, img []byte) (Receipt, error) {
 	}
 	rc := Receipt{Date: normalizeDate(store.Date), Payee: joinPayee(store.Chain, store.Branch)}
 	rc.Items, rc.Total = assemble(lines)
+	// 補完できなくても読み取った内容は使えるので、失敗にはしない
+	if err := r.complete(ctx, rc.Items); err != nil {
+		log.Printf("品名を補完できない: %v", err)
+	}
 	return rc, nil
 }
 
 // classify は各行の種類をLLMに答えさせ、lines に入れる。
 func (r *Reader) classify(ctx context.Context, lines []line) error {
-	// 番号だけだと行を取り違えるので、行の文章ごとキーにする
-	keys := make([]string, len(lines))
+	texts := make([]string, len(lines))
 	for i, l := range lines {
-		keys[i] = fmt.Sprintf("%d: %s", i+1, l.text)
+		texts[i] = l.text
 	}
+	keys := numbered(texts)
 	schema, err := classifySchema(keys)
 	if err != nil {
 		return err
@@ -212,6 +232,56 @@ func (r *Reader) classify(ctx context.Context, lines []line) error {
 	}
 	for i, k := range keys {
 		lines[i].kind = kinds[k]
+	}
+	return nil
+}
+
+// numbered は文章に番号を付け、LLMに1つずつ答えさせるときのキーにする。
+// 番号だけだと行を取り違えるので、文章も含める。
+func numbered(texts []string) []string {
+	keys := make([]string, len(texts))
+	for i, t := range texts {
+		keys[i] = fmt.Sprintf("%d: %s", i+1, t)
+	}
+	return keys
+}
+
+// complete は、途中で切れた品名や読み間違えた品名をLLMに直させ、items を書き換える。
+// 割引と消費税の行は対象にしない。
+func (r *Reader) complete(ctx context.Context, items []Item) error {
+	var targets []*Item
+	var names []string
+	for i := range items {
+		if it := &items[i]; it.UnitPrice > 0 && it.Purpose != taxPurpose {
+			targets = append(targets, it)
+			names = append(names, it.Purpose)
+		}
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+	past, err := r.names()
+	if err != nil {
+		return err
+	}
+	keys := numbered(names)
+	schema, err := keysSchema(keys, `{"type":"string"}`)
+	if err != nil {
+		return err
+	}
+	prompt := completePrompt
+	if len(past) > 0 {
+		prompt += "\n過去に買った商品名(続きや正しい文字を考える手がかり。同じ商品とは限らない):\n" + strings.Join(past, "\n") + "\n"
+	}
+	prompt += "\n商品名:\n" + strings.Join(keys, "\n")
+	var completed map[string]string
+	if err := r.ask(ctx, prompt, schema, &completed); err != nil {
+		return err
+	}
+	for i, k := range keys {
+		if name := strings.TrimSpace(completed[k]); name != "" {
+			targets[i].Purpose = name
+		}
 	}
 	return nil
 }

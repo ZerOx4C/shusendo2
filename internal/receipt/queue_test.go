@@ -116,7 +116,7 @@ func TestQueuePDF(t *testing.T) {
 		"領収証", `{"1: 領収証":"other"}`, `{"chain":"1枚目","branch":"","date":"2026-12-01"}`,
 		"領収証", `{"1: 領収証":"other"}`, `{"chain":"2枚目","branch":"","date":"2026-12-02"}`,
 	}}
-	q := NewQueue(NewReader(m.start(t).URL, "m"))
+	q := NewQueue(NewReader(m.start(t).URL, "m", noNames))
 	defer q.Close()
 	added, err := q.Add(context.Background(), testPDF(2), "application/pdf")
 	if err != nil || len(added) != 2 {
@@ -153,7 +153,7 @@ func TestQueueSerialAndDelete(t *testing.T) {
 		_, _ = w.Write([]byte(`{"message":{"content":"{\"payee\":\"店\"}"}}`))
 	}))
 	defer srv.Close()
-	q := NewQueue(NewReader(srv.URL, "m"))
+	q := NewQueue(NewReader(srv.URL, "m", noNames))
 	defer q.Close()
 	img := testPNG(t, 10, 10)
 	for range 2 {
@@ -180,7 +180,7 @@ func TestQueueSerialAndDelete(t *testing.T) {
 // 画像の合計が上限を超えると取り込まず、消すと空く。
 func TestQueueFull(t *testing.T) {
 	m := &mockOllama{contents: []string{`{}`}}
-	q := NewQueue(NewReader(m.start(t).URL, "m"))
+	q := NewQueue(NewReader(m.start(t).URL, "m", noNames))
 	defer q.Close()
 	img := testPNG(t, 10, 10)
 	jobs, err := q.Add(context.Background(), img, "image/png")

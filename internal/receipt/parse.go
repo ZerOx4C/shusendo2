@@ -23,6 +23,9 @@ type line struct {
 	kind string
 }
 
+// taxPurpose は税別のレシートに足す行の品名。
+const taxPurpose = "消費税"
+
 const minusChars = `[-−－▲△]`
 
 var (
@@ -32,8 +35,9 @@ var (
 	numberRe = regexp.MustCompile(`(\d{1,3}(?:[,，]\d{3})+|\d+)\s*([コｺ個点ヶケ]?)`)
 	// codeRe は商品コードだけの行。
 	codeRe = regexp.MustCompile(`^\d{8,}`)
-	// markRe は品名の前に付く、軽減税率や値引きの印。
-	markRe = regexp.MustCompile(`^(?:[A-Za-z]?[*＊※]+|[▲△])\s*`)
+	// markRe は品名の前に付く、店の商品番号と、軽減税率・値引き・特売の印。
+	// 「4連ベーコン」や「10000mAh」のような品名を削らないよう、番号は5桁以上で、後ろに印か空白があるものに限る。
+	markRe = regexp.MustCompile(`^(?:\d{5,}(?:[\s　]*[*＊※]+|[\s　]+|$)|[A-Za-z]?[*＊※]+|[▲△])?[\s　]*[★☆]*[\s　]*`)
 )
 
 func parseNumber(s string) int64 {
@@ -164,7 +168,7 @@ func assemble(lines []line) (items []Item, total *int64) {
 		// 税額の行は「対象額」と取り違えやすいので、合計と小計の差から求める。
 		// 税率の上限(10%)を超える差は読み違いとみなし、足さずに合計とのずれとして残す。
 		if tax := *total - *subtotal - after; tax > 0 && tax*10 <= *subtotal+after+10 {
-			items = append(items, Item{Purpose: "消費税", UnitPrice: tax, Quantity: 1})
+			items = append(items, Item{Purpose: taxPurpose, UnitPrice: tax, Quantity: 1})
 		}
 	}
 	if total == nil {

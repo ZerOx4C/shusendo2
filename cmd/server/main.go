@@ -22,7 +22,9 @@ func main() {
 
 	var rq *receipt.Queue
 	if cfg.OllamaURL != "" && cfg.OllamaModel != "" {
-		rq = receipt.NewQueue(receipt.NewReader(cfg.OllamaURL, cfg.OllamaModel))
+		rq = receipt.NewQueue(receipt.NewReader(cfg.OllamaURL, cfg.OllamaModel, func() ([]string, error) {
+			return store.RecentPurposes(db)
+		}))
 		defer rq.Close()
 		log.Printf("レシート読み取り: %s (モデル: %s)", cfg.OllamaURL, cfg.OllamaModel)
 	}

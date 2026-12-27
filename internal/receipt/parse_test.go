@@ -73,6 +73,27 @@ total|合計 ¥7,080`,
 	}
 }
 
+func TestCleanName(t *testing.T) {
+	for in, want := range map[string]string{
+		"007954*カマンベール入りベ": "カマンベール入りベ",
+		"009200*★お徳用ウインナー": "お徳用ウインナー",
+		"007954 * 牛乳":      "牛乳",
+		"007954 牛乳":        "牛乳",
+		"007954":           "",
+		"A* クッキー":          "クッキー",
+		"▲割引 10%":          "割引 10%",
+		"* ☆きゅうり徳用":        "きゅうり徳用",
+		"4連ベーコン":           "4連ベーコン",
+		"2026 カレンダー":       "2026 カレンダー",
+		"10000mAhバッテリー":    "10000mAhバッテリー",
+		"$EDRP 木綿豆腐":       "$EDRP 木綿豆腐",
+	} {
+		if got := cleanName(in); got != want {
+			t.Errorf("%q: %q になった(想定 %q)", in, got, want)
+		}
+	}
+}
+
 func TestSplitAmount(t *testing.T) {
 	for in, want := range map[string]int64{
 		"卵10個M ¥308":    308,
