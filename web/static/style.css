@@ -483,6 +483,10 @@ td.category {
   gap: 0.2rem;
   margin-right: 0.6rem;
 }
+/* 最後の要素の右余白は中央揃えをずらすので除く */
+.wpart:last-child {
+  margin-right: 0;
+}
 .cat-item-name .wicon {
   margin-right: 0.4rem;
 }
