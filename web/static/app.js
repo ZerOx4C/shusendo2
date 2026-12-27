@@ -1910,38 +1910,45 @@ function addExpCatRow(c) {
     row.remove();
     expCatDraft.splice(expCatDraft.indexOf(c), 1);
   });
-  grip.addEventListener('pointerdown', (e) => startCatDrag(e, row, grip));
+  bindRowMove(row, grip, expCatList, () => expCatDraft);
+}
+
+// 掴む部分に、ドラッグとキーボード(上下キー)による行の並べ替えを付ける。
+// list は行(li)の並ぶ ul、getDraft は編集中の配列(行と同じ並び)を返す。末尾の空行は動かさない
+function bindRowMove(row, grip, list, getDraft) {
+  grip.addEventListener('pointerdown', (e) => startCatDrag(e, row, grip, list, getDraft));
   grip.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     e.preventDefault();
     if (expCatDrag) return;
-    const rows = [...expCatList.children];
+    const draft = getDraft();
+    const rows = [...list.children];
     const i = rows.indexOf(row);
     // 掴んだ行は DOM から外さず隣の行を動かす(フォーカスを保つため)。末尾の空行とは入れ替えない
     const j = e.key === 'ArrowUp' ? i - 1 : i + 1;
     if (j < 0 || j >= rows.length - 1) return;
-    if (j < i) expCatList.insertBefore(rows[j], row.nextSibling);
-    else expCatList.insertBefore(rows[j], row);
-    [expCatDraft[i], expCatDraft[j]] = [expCatDraft[j], expCatDraft[i]];
+    if (j < i) list.insertBefore(rows[j], row.nextSibling);
+    else list.insertBefore(rows[j], row);
+    [draft[i], draft[j]] = [draft[j], draft[i]];
     row.scrollIntoView({ block: 'nearest' });
   });
 }
 
-// 分類の行のドラッグ中の状態。ドラッグ中でなければ null
+// 分類・メンバーの行のドラッグ中の状態。ドラッグ中でなければ null
 let expCatDrag = null;
 
 // 掴む部分の pointerdown でドラッグを始める。動かす間は transform だけを変え、
 // 離したときに1回だけ DOM と expCatDraft の順を入れ替える
-function startCatDrag(e, row, grip) {
+function startCatDrag(e, row, grip, list, getDraft) {
   if (expCatDrag || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
   e.preventDefault();
   grip.focus();
-  const all = [...expCatList.children];
+  const all = [...list.children];
   const rows = all.slice(0, -1); // 末尾の空行は動かさない
   const from = rows.indexOf(row);
   if (from < 0) return;
-  const listTop = () => expCatList.getBoundingClientRect().top - expCatList.clientTop;
-  const contentY = (clientY) => clientY - listTop() + expCatList.scrollTop;
+  const listTop = () => list.getBoundingClientRect().top - list.clientTop;
+  const contentY = (clientY) => clientY - listTop() + list.scrollTop;
   const tops = rows.map((r) => r.offsetTop);
   const mids = rows.map((r, i) => tops[i] + r.offsetHeight / 2);
   const h = row.offsetHeight;
@@ -1956,7 +1963,7 @@ function startCatDrag(e, row, grip) {
   };
   expCatDrag = d;
   grip.setPointerCapture(e.pointerId);
-  expCatList.classList.add('dragging');
+  list.classList.add('dragging');
   row.classList.add('lifted');
 
   const update = () => {
@@ -1981,15 +1988,15 @@ function startCatDrag(e, row, grip) {
   // 一覧の上端・下端に近づけたら自動でスクロールする
   const autoScroll = () => {
     d.raf = 0;
-    const rect = expCatList.getBoundingClientRect();
+    const rect = list.getBoundingClientRect();
     const edge = Math.min(40, rect.height / 4);
     let v = 0;
     if (d.clientY < rect.top + edge) v = -Math.ceil((rect.top + edge - d.clientY) / 4);
     else if (d.clientY > rect.bottom - edge) v = Math.ceil((d.clientY - (rect.bottom - edge)) / 4);
     if (v === 0) return;
-    const before = expCatList.scrollTop;
-    expCatList.scrollTop += Math.max(-20, Math.min(20, v));
-    if (expCatList.scrollTop !== before) update();
+    const before = list.scrollTop;
+    list.scrollTop += Math.max(-20, Math.min(20, v));
+    if (list.scrollTop !== before) update();
     d.raf = requestAnimationFrame(autoScroll);
   };
   const onMove = (ev) => {
@@ -2007,13 +2014,14 @@ function startCatDrag(e, row, grip) {
     grip.removeEventListener('pointercancel', onCancel);
     grip.removeEventListener('lostpointercapture', onCancel);
     // transition を外してから transform を戻すので、入れ替え後の位置へ動いて見えない
-    expCatList.classList.remove('dragging');
+    list.classList.remove('dragging');
     row.classList.remove('lifted');
     for (const r of rows) r.style.transform = '';
     if (commit && d.to !== from) {
-      expCatList.insertBefore(row, d.to > from ? rows[d.to].nextSibling : rows[d.to]);
-      const [c] = expCatDraft.splice(from, 1);
-      expCatDraft.splice(d.to, 0, c);
+      list.insertBefore(row, d.to > from ? rows[d.to].nextSibling : rows[d.to]);
+      const draft = getDraft();
+      const [c] = draft.splice(from, 1);
+      draft.splice(d.to, 0, c);
       grip.focus();
     }
   };
@@ -2211,8 +2219,15 @@ async function makeIconBlob(file) {
 }
 
 function addMemRow(m) {
-  const row = document.createElement('div');
-  row.className = 'cat-row mem-row';
+  const row = document.createElement('li');
+  row.className = 'cat-trow mem-trow';
+  const grip = document.createElement('button');
+  grip.type = 'button';
+  grip.className = 'cat-grip ti ti-grip-vertical';
+  const gripSlot = document.createElement('span');
+  gripSlot.className = 'grip-slot';
+  const iconSlot = document.createElement('span');
+  iconSlot.className = 'icon-slot';
   // アイコン。押すとファイルを選び、選んだ画像を丸く表示する(送るのは決定のとき)
   const iconBtn = document.createElement('button');
   iconBtn.type = 'button';
@@ -2266,18 +2281,30 @@ function addMemRow(m) {
   del.title = '削除';
   const delSlot = document.createElement('span');
   delSlot.className = 'del-slot';
+  const setGripLabel = () => {
+    const label = '「' + name.value + '」を動かす';
+    grip.title = label;
+    grip.setAttribute('aria-label', label);
+  };
+  setGripLabel();
   let active = !(m.id === undefined && m.name === '');
-  if (active) delSlot.appendChild(del);
+  if (active) {
+    gripSlot.appendChild(grip);
+    delSlot.appendChild(del);
+  }
   // 末尾の空行はアイコンを設定できない(名前を入れると設定できる)
   iconBtn.disabled = !active;
-  row.append(iconBtn, file, name, delSlot);
+  iconSlot.append(iconBtn, file);
+  row.append(gripSlot, iconSlot, name, delSlot);
   memList.appendChild(row);
   memDraft.push(m);
 
   row.addEventListener('input', () => {
     m.name = name.value;
+    setGripLabel();
     if (!active) {
       active = true;
+      gripSlot.appendChild(grip);
       delSlot.appendChild(del);
       iconBtn.disabled = false;
       addMemRow({ name: '' });
@@ -2287,6 +2314,7 @@ function addMemRow(m) {
     row.remove();
     memDraft.splice(memDraft.indexOf(m), 1);
   });
+  bindRowMove(row, grip, memList, () => memDraft);
 }
 
 function openMemDialog() {

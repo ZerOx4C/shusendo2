@@ -776,66 +776,30 @@ th .hdr-btn:hover {
   font-size: 1.1em;
 }
 #exp-cat-list,
-#mem-list,
 #weight-list {
   max-height: 60vh;
   overflow-y: auto;
 }
-.cat-row {
-  display: flex;
-  gap: 0.3rem;
-  margin-bottom: 0.3rem;
-}
-.cat-row input {
-  box-sizing: border-box;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid #999;
-  border-radius: 6px;
-  font: inherit;
-  min-width: 0;
-}
-.cat-row input:first-child {
-  flex: 1;
-}
-.cat-row input:nth-child(2) {
-  flex: 2;
-}
-.cat-row .del-slot {
-  width: 2rem;
-  text-align: center;
-}
-.cat-row input:focus {
-  outline: 2px solid #2a6fdb;
-  outline-offset: -1px;
-}
-.cat-row .del-slot button {
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  cursor: pointer;
-  font-size: 1rem;
-  color: #b00020;
-  padding: 0.4rem;
-}
-.cat-row .del-slot button:hover {
-  background: #fbecee;
-}
 /* 分類設定の一覧。文字は small を基準にし、行を枠で囲んだ表の見た目にする。
-   .cat-row(メンバー設定と共有)は使わず、ここで別に書く */
-#exp-cat-dialog {
+   メンバー設定も同じ見た目(.cat-trow)にする */
+#exp-cat-dialog,
+#mem-dialog {
   font-size: small;
 }
-#exp-cat-dialog .dlg-error {
+#exp-cat-dialog .dlg-error,
+#mem-dialog .dlg-error {
   font-size: 0.9em;
 }
 /* 外枠(角丸・overflow:hidden)とスクロールする一覧を分け、スクロールバーで角丸が欠けないようにする。高さは件数によらず一定 */
-#exp-cat-frame {
+#exp-cat-frame,
+#mem-frame {
   overflow: hidden;
   border: 1px solid #999;
   border-radius: 8px;
   background: #fff;
 }
-#exp-cat-list {
+#exp-cat-list,
+#mem-list {
   position: relative;
   box-sizing: border-box;
   height: min(50vh, 24rem);
@@ -957,54 +921,44 @@ th .hdr-btn:hover {
   border-bottom-right-radius: 7px;
 }
 /* ドラッグ中。掴んだ行は影を付けて浮かせ、ほかの行は短い transition でよける */
-#exp-cat-list.dragging .cat-trow.lifted {
+#exp-cat-list.dragging .cat-trow.lifted,
+#mem-list.dragging .cat-trow.lifted {
   position: relative;
   z-index: 1;
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
 }
-#exp-cat-list.dragging .cat-trow.lifted .grip-slot button {
+#exp-cat-list.dragging .cat-trow.lifted .grip-slot button,
+#mem-list.dragging .cat-trow.lifted .grip-slot button {
   cursor: grabbing;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #exp-cat-list.dragging .cat-trow:not(.lifted) {
+  #exp-cat-list.dragging .cat-trow:not(.lifted),
+  #mem-list.dragging .cat-trow:not(.lifted) {
     transition: transform 150ms ease;
   }
 }
-/* メンバー設定の行。先頭にアイコンのボタンを置く */
-.mem-row {
-  align-items: center;
-}
-.mem-row input[type="text"] {
+/* メンバー設定の行。名前の入力欄は残りの幅を使い、アイコンは丸く表示する */
+.mem-trow input[type="text"] {
   flex: 1;
 }
 .mem-icon-btn {
-  flex: none;
-  box-sizing: border-box;
-  width: 2.2rem;
-  height: 2.2rem;
-  padding: 0;
-  border: 1px dashed #999;
-  border-radius: 50%;
-  background: #f4f4f4;
-  color: #666;
-  font-size: 1.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  overflow: hidden;
-}
-.mem-icon-btn > .ti {
-  margin-right: 0;
-}
-.mem-icon-btn:has(img) {
-  border-style: solid;
+  color: #666;
 }
 .mem-icon-btn:disabled {
   opacity: 0.4;
   cursor: default;
 }
+.mem-icon-btn:disabled:hover {
+  background: transparent;
+}
 .mem-icon {
   display: block;
-  width: 100%;
-  height: 100%;
+  width: 1.6em;
+  height: 1.6em;
   border-radius: 50%;
   object-fit: cover;
 }
