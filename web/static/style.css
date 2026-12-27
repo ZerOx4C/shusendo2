@@ -1035,6 +1035,9 @@ th .hdr-btn:hover {
 #icon-dialog .icon-none {
   margin-right: auto;
 }
+#receipt-copy {
+  margin-right: auto;
+}
 #delete-dialog {
   width: min(22rem, calc(100vw - 2rem));
 }

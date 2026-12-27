@@ -2898,6 +2898,50 @@ function resetReceipt() {
   renderReceipt();
 }
 
+function receiptTsv() {
+  const rc = receiptCur;
+  const cell = (v) => String(v).replace(/[\t\r\n]+/g, ' ');
+  return rc.items.filter((it) => it.purpose.trim() !== '' || it.unitPrice !== 0)
+    .map((it) => [rc.date, rc.payee, it.purpose, it.unitPrice, it.quantity].map(cell).join('\t'))
+    .join('\n');
+}
+
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } finally { ta.remove(); }
+  if (!ok) throw new Error('クリップボードに書き込めませんでした');
+}
+
+let receiptCopyTimer = 0;
+async function copyReceipt() {
+  receiptError.textContent = '';
+  const btn = document.getElementById('receipt-copy');
+  const text = receiptTsv();
+  if (text === '') {
+    receiptError.textContent = 'コピーする行がありません';
+    return;
+  }
+  try {
+    await copyText(text);
+  } catch (e) {
+    receiptError.textContent = 'コピーに失敗しました: ' + e.message;
+    return;
+  }
+  btn.textContent = 'コピーしました';
+  clearTimeout(receiptCopyTimer);
+  receiptCopyTimer = setTimeout(() => { btn.textContent = 'コピー'; }, 1500);
+}
+
 function openReceipt(job) {
   receiptOpenJob = job;
   receiptCur = buildReceiptCur(job);
@@ -2991,6 +3035,7 @@ document.getElementById('receipt-back').addEventListener('click', () => {
   showReceiptReview(false);
 });
 document.getElementById('receipt-reset').addEventListener('click', resetReceipt);
+document.getElementById('receipt-copy').addEventListener('click', copyReceipt);
 receiptOk.addEventListener('click', runReceiptImport);
 loadReceipts().catch(() => {}); // 確認待ちの件数を出す。読み取りが未設定なら何も出さない
 
