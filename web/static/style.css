@@ -147,6 +147,7 @@ input, textarea, select, [contenteditable], [contenteditable] * {
 /* 画面上部から行ヘッダーまでを固定し、この領域だけをスクロールさせる */
 #scroller {
   flex: 1;
+  padding-bottom: 5rem; /* 右下の取り込みボタンが表の最終行に被らないように */
   min-height: 0;
   overflow: auto;
 }
@@ -1140,13 +1141,58 @@ td.weight .cat-cell {
 #receipt-dialog .dlg-buttons[hidden] {
   display: none;
 }
-#receipt-badge {
-  margin-left: 0.4rem;
-  padding: 0 0.45rem;
-  border-radius: 1rem;
+#receipt-open {
+  position: fixed;
+  right: 1.2rem;
+  bottom: 1.2rem;
+  z-index: 50;
+  width: 3.4rem;
+  height: 3.4rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
   background: #2a6fdb;
   color: #fff;
-  font-size: 0.85em;
+  font-size: 1.7rem;
+  line-height: 3.4rem;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+#receipt-open[hidden] {
+  display: none;
+}
+#receipt-open.busy {
+  animation: receipt-pulse 1.4s ease-in-out infinite;
+}
+@keyframes receipt-pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(42, 111, 219, 0.6); }
+  50% { opacity: 0.6; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 0 0.6rem rgba(42, 111, 219, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #receipt-open.busy {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+#receipt-badge {
+  position: absolute;
+  top: -0.3rem;
+  right: -0.3rem;
+  min-width: 1.4rem;
+  height: 1.4rem;
+  box-sizing: border-box;
+  padding: 0 0.3rem;
+  border-radius: 0.7rem;
+  background: #e2402f;
+  color: #fff;
+  font-family: sans-serif;
+  font-size: 0.8rem;
+  font-weight: bold;
+  line-height: 1.4rem;
+}
+#receipt-badge[hidden] {
+  display: none;
 }
 #receipt-list {
   list-style: none;

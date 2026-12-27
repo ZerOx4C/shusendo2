@@ -28,7 +28,6 @@
     <button type="button" id="month-next" class="hdr-btn ti ti-chevron-right" title="翌月"></button>
     </div>
     <div class="month-bar-right">
-    <button type="button" id="receipt-open" class="import-btn">レシート取り込み<span id="receipt-badge" hidden></span></button>
     <input type="file" id="receipt-file" accept="image/*,application/pdf" multiple hidden>
     <div id="settings-wrap" class="settings-wrap" hidden>
     <button type="button" id="settings-open" class="hdr-btn ti ti-tool" title="設定" aria-label="設定" aria-haspopup="menu"></button>
@@ -181,5 +180,6 @@
     </div>
   </dialog>
   <script src="app.js"></script>
+<button type="button" id="receipt-open" class="ti ti-text-scan-2" title="レシート取り込み" aria-label="レシート取り込み" hidden><span id="receipt-badge" hidden></span></button>
 </body>
 </html>

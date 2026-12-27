@@ -2577,6 +2577,7 @@ document.addEventListener('keydown', (e) => {
 const receiptDialog = document.getElementById('receipt-dialog');
 const receiptFile = document.getElementById('receipt-file');
 const receiptListEl = document.getElementById('receipt-list');
+const receiptOpen = document.getElementById('receipt-open');
 const receiptBadge = document.getElementById('receipt-badge');
 const receiptReview = document.getElementById('receipt-review');
 const receiptImage = document.getElementById('receipt-image');
@@ -2781,6 +2782,7 @@ function renderReceiptList() {
   const done = receiptJobs.filter((j) => j.status === 'done').length;
   receiptBadge.textContent = done;
   receiptBadge.hidden = done === 0;
+  receiptOpen.classList.toggle('busy', receiptJobs.some((j) => j.status === 'waiting' || j.status === 'reading'));
   const key = JSON.stringify(receiptJobs);
   if (key === receiptShown) return;
   receiptShown = key;
