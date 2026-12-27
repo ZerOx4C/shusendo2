@@ -2906,19 +2906,36 @@ function receiptTsv() {
     .join('\n');
 }
 
-async function copyText(text) {
+// container には呼び出し元の開いている <dialog> を渡す。モーダル表示中は
+// ダイアログの外が inert になり、body に足した textarea は選択できないため。
+async function copyText(text, container = document.body) {
   if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return;
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch (e) {
+      // 権限などで拒否されたときは下の代替処理を試す
+    }
   }
+  const prev = document.activeElement;
   const ta = document.createElement('textarea');
   ta.value = text;
+  ta.setAttribute('readonly', '');
   ta.style.position = 'fixed';
+  ta.style.top = '0';
+  ta.style.left = '0';
   ta.style.opacity = '0';
-  document.body.appendChild(ta);
-  ta.select();
+  container.appendChild(ta);
   let ok = false;
-  try { ok = document.execCommand('copy'); } finally { ta.remove(); }
+  try {
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    ok = document.execCommand('copy');
+  } finally {
+    ta.remove();
+    if (prev && typeof prev.focus === 'function') prev.focus();
+  }
   if (!ok) throw new Error('クリップボードに書き込めませんでした');
 }
 
@@ -2932,7 +2949,7 @@ async function copyReceipt() {
     return;
   }
   try {
-    await copyText(text);
+    await copyText(text, btn.closest('dialog') || document.body);
   } catch (e) {
     receiptError.textContent = 'コピーに失敗しました: ' + e.message;
     return;
