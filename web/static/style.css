@@ -828,13 +828,22 @@ th .hdr-btn:hover {
 #exp-cat-dialog .dlg-error {
   font-size: 0.9em;
 }
+/* 外枠(角丸・overflow:hidden)とスクロールする一覧を分け、スクロールバーで角丸が欠けないようにする。高さは件数によらず一定 */
+#exp-cat-frame {
+  overflow: hidden;
+  border: 1px solid #999;
+  border-radius: 8px;
+  background: #fff;
+}
 #exp-cat-list {
   position: relative;
+  box-sizing: border-box;
+  height: min(50vh, 24rem);
+  max-height: none;
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid #999;
-  border-radius: 8px;
+  overflow-y: auto;
 }
 .cat-trow {
   display: flex;
@@ -1202,7 +1211,7 @@ td.weight .cat-cell {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 60vh;
+  height: min(60vh, 32rem);
   overflow-y: auto;
 }
 #receipt-list li {
