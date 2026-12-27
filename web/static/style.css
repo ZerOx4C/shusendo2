@@ -1170,12 +1170,30 @@ td.weight .cat-cell {
   padding: 0;
   height: min(60vh, 32rem);
   overflow-y: auto;
+  box-sizing: border-box;
+  border: 1px solid #999;
+  border-radius: 6px;
+}
+#receipt-list[hidden] {
+  display: none;
+}
+#receipt-list:empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#receipt-list:empty::before {
+  content: '取り込み中のレシートはありません';
+  color: #888;
 }
 #receipt-list li {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   border-bottom: 1px solid #ddd;
+}
+#receipt-list li:last-child {
+  border-bottom: 0;
 }
 #receipt-list .rc-open {
   flex: 1;
