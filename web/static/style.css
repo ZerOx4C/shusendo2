@@ -196,8 +196,20 @@ col.col-count { width: calc(3ch + 2.5rem); }
 /* 消費税: 3桁 + padding + スピンボタン */
 col.col-tax { width: calc(3ch + 2.5rem); }
 col.col-member { width: 7rem; }
-col.col-cat { width: 8rem; } /* 実際の幅は app.js が分類名から設定する */
+col.col-cat { width: var(--cat-w, 8rem); } /* --cat-w は app.js が分類名から設定する */
 col.col-del { width: 2.5rem; }
+/* 可変幅の列(支出先/収入元・内容・備考)は最低でも全角10文字分 + padding を保つ。
+   table-layout: fixed では col に min-width が効かないので、表全体の最小幅で保証する */
+#thead-expense, #table-expense, #thead-income, #table-income {
+  --var-col-min: calc(10em + 1rem);
+  /* 固定幅の列: grip, pin, 日付, 分類, 立替, 負担, 削除 */
+  --fixed-base: calc(2rem + 2.5rem + (10ch + 3rem) + var(--cat-w, 8rem) + 14rem + 2.5rem);
+  min-width: calc(var(--fixed-base) + (11ch + 2.5rem) + 3 * var(--var-col-min));
+}
+#thead-expense, #table-expense {
+  /* 単価・総額(2列)、消費税、件数 */
+  min-width: calc(var(--fixed-base) + 2 * (11ch + 2.5rem) + 2 * (3ch + 2.5rem) + 3 * var(--var-col-min));
+}
 td.del {
   width: 2.5rem;
   text-align: center;

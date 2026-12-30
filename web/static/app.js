@@ -1773,6 +1773,7 @@ function updateCatColWidth() {
   const cellW = m.categories.length ? nameW + rem + 2 : 0; // セルの padding と罫線
   const w = Math.ceil(Math.max(headW, cellW)) + 'px';
   for (const col of cols) col.style.width = w;
+  document.documentElement.style.setProperty('--cat-w', w);
 }
 
 // アイコンフォントなどの読み込みが終わると見出しの幅が変わるので、測り直す
