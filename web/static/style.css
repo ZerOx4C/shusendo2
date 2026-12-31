@@ -665,8 +665,13 @@ table.sum-table {
   margin-right: 0.3rem;
 }
 /* 月次表(月・状態・総収入・安定収入・臨時収入・総支出・固定費・変動費の8列) */
+/* 列幅: 月=7文字、状態=最長のタグ(アイコン+4文字+タグと表セルの padding)の固定幅。
+   金額の6列は幅を指定せず、表の最小幅で各12桁分(+ padding と罫線)を保証し、余りを分け合う */
+col.col-mmonth { width: calc(7ch + 1rem + 2px); }
+col.col-mstate { width: calc(5em + 0.3rem + 2rem + 2px + 0.5rem); }
 table.monthly {
-  min-width: 0;
+  --m-money-min: calc(12ch + 1rem + 2px);
+  min-width: calc((7ch + 1rem + 2px) + (5em + 0.3rem + 2rem + 2px + 0.5rem) + 6 * var(--m-money-min));
 }
 table.monthly[hidden] {
   display: none;
